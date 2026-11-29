@@ -1448,6 +1448,9 @@ const avisoHorarioDic = () => hoy() < "2026-12-01" ? `<div class="note acc"><b>�
   <div style="margin-top:4px">Lunes a jueves: de 8 a 11 y de 16 a 20:30<br>Viernes: de 8 a 10 y de 16 a 19</div></div>` : "";
 // Cartel rotativo de anuncios para las alumnas (cambia solo cada 6 segundos; se puede tocar un puntito para elegir)
 const anunciosAlumnas = () => [
+  // Recordatorio de las fiestas: se ve hasta el 1/1/2027 y después desaparece solo
+  hoy() <= "2027-01-01" ? `<b>🎄 Fiestas: reservá con tiempo tus turnos de diciembre</b>
+    <div style="margin-top:4px">24/12: abrimos solo a la mañana (cerrado a la tarde)<br>25/12: cerrado<br>31/12: abrimos solo a la mañana (cerrado a la tarde)<br>1/1: cerrado</div>` : "",
   hoy() < "2026-12-01" ? `<b>📅 Desde el 1 de diciembre cambian los horarios</b>
     <div style="margin-top:4px">Lunes a jueves: de 8 a 11 y de 16 a 20:30<br>Viernes: de 8 a 10 y de 16 a 19</div>` : "",
   `<b>💳 Ahorrá con la suscripción</b>
