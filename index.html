@@ -1230,6 +1230,9 @@ async function activarPush(pedir) {
 }
 /* ---------- Comprobantes de transferencia ---------- */
 function cardComprobante() {
+  // Con suscripción de Mercado Pago al día el plan se renueva solo: no se ofrece subir comprobante (evita pagos duplicados)
+  const alS = state.alumno;
+  if (alS && alS.mpSuscripcion && /al d[ií]a/i.test(alS.mpEstado || "") && (alS.vence || "") >= hoy()) return `<div class="card"><b>Tu plan se renueva solo 💙</b><div class="sub">Pagás con débito automático de Mercado Pago, así que no tenés que subir comprobante.</div></div>`;
   const ult = (state.comps || []).slice().sort((a, b) => (b.subido || 0) - (a.subido || 0))[0];
   const reciente = ult && Date.now() - (ult.subido || 0) < 30 * 864e5;
   const estado = !reciente ? "" : ult.estado === "pendiente" ? `<div class="note acc" style="margin:8px 0 0">🧾 Recibimos tu comprobante del ${fmtDM(ult.fecha)}. Lo estamos revisando.</div>`
