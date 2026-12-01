@@ -281,7 +281,10 @@ const PLANES = [
 const PAGOS = [
   {id:"2m", nombre:"Débito cada 2 meses (−15%)", meses:2, desc:15},
   {id:"3m", nombre:"Débito cada 3 meses (−20%)", meses:3, desc:20},
-  {id:"otro", nombre:"Otro", meses:0, desc:null}
+  {id:"otro", nombre:"Otro", meses:0, desc:null},
+  // Plan sin cargo: quien viene por gift card o ganó un sorteo (no suma ingresos)
+  {id:"gift", nombre:"Gift card", meses:0, desc:null, sinCargo:true},
+  {id:"sorteo", nombre:"Sorteo", meses:0, desc:null, sinCargo:true}
 ];
 
 /* ============================ LOGO ============================ */
@@ -313,6 +316,9 @@ const nombreMes = ym => MESES[Number(ym.slice(5,7)) - 1];
 const diasEntre = (a, b) => Math.round((new Date(b+"T12:00:00Z") - new Date(a+"T12:00:00Z")) / 864e5);
 const planNombre = id => (PLANES.find(p => p.id === id) || {nombre: id || "Sin plan"}).nombre;
 const pagoNombre = id => (PAGOS.find(p => p.id === id) || {nombre: id || "—"}).nombre;
+// Gift card / sorteo: marca en la agenda
+const sinCargo = r => { const a = r && r.email ? (state.alumnos || []).find(x => x.email === r.email) : null; return a && (PAGOS.find(p => p.id === a.pago) || {}).sinCargo ? pagoNombre(a.pago) : ""; };
+const badgeSinCargo = r => { const n = sinCargo(r); return n ? ` <span class="badge">🎁 ${esc(n)}</span>` : ""; };
 const vecesSemana = a => (PLANES.find(p => p.id === a?.plan) || {}).veces || 0;
 // Turnos que incluye el plan cada 30 días (cupoMes en PLANES)
 // Plan estirado (excepción): el total de turnos del período pago, para usar en cualquier momento hasta el vencimiento
@@ -1544,7 +1550,7 @@ function vAgenda() {
           ${blk ? `<span class="badge warn">bloqueado</span>` : ""}${fuera ? `<span class="badge">fuera de horario</span>` : ""}</div>
         <div class="row">${!blk ? `<button class="btn sec sm" data-a="agAdd" data-h="${h}">+ Agregar</button>` : ""}</div></div>
         ${rs.map(r => { const a = esPrueba(r) ? null : alumnoDe(r.email);
-          return `<div class="person"><span class="name">${esc(nombreRes(r))}${alertaFicha(esPrueba(r) ? r.mail : r.email)}${esPrueba(r) ? ` <span class="badge prueba">PRUEBA</span>` + alertaPruebaRep(r) : ""}${r.pago ? ` <span class="badge ok">💵 ${plata(r.pago.monto)}</span>` : ""}</span>
+          return `<div class="person"><span class="name">${esc(nombreRes(r))}${alertaFicha(esPrueba(r) ? r.mail : r.email)}${esPrueba(r) ? ` <span class="badge prueba">PRUEBA</span>` + alertaPruebaRep(r) : ""}${badgeSinCargo(r)}${r.pago ? ` <span class="badge ok">💵 ${plata(r.pago.monto)}</span>` : ""}</span>
             ${esPrueba(r) && r.telefono && adm ? `<a class="att" style="text-decoration:none" target="_blank" href="${waLink(r.telefono, `Hola ${esc((r.nombre||"").split(" ")[0])}! Te escribimos de PowerFit por tu clase de prueba del ${fmtLargo(r.fecha)} a las ${r.hora}.`)}">WhatsApp</a>` : ""}
             <button class="att ${r.asistencia === true ? "yes" : ""}" data-a="att" data-id="${esc(r.id)}" data-v="1">Presente</button>
             <button class="att ${r.asistencia === false ? "no" : ""}" data-a="att" data-id="${esc(r.id)}" data-v="0">Ausente</button>
@@ -1609,7 +1615,7 @@ function personaFila(r) {
     sinPack = !libreAl(a) && (!ap.inicio || !ap.vence || r.fecha > ap.vence || r.fecha < ap.inicio || (cupo > 0 && n > cupo));
     sub = sinPack ? `<span style="color:var(--warn)">Sin pack</span>` : (cupo && n ? `${n}/${cupo} · ` : "") + (v ? `${v} ${v === 1 ? "vez" : "veces"}/sem` : "");
     if (r.nota) sub += ` · ${esc(r.nota)}`; }
-  const est = (sinPack ? "🚫" : "") + (r.asistencia === true ? "✅" : r.asistencia === false ? "❌" : "") + (r.pago ? "💵" : "");
+  const est = (sinPack ? "🚫" : "") + (r.asistencia === true ? "✅" : r.asistencia === false ? "❌" : "") + (r.pago ? "💵" : "") + (sinCargo(r) ? "🎁" : "");
   return `<button class="pp" data-a="persona" data-id="${esc(r.id)}"><span class="av ${prueba ? "pr" : ""}">${esc(ini)}</span>
     <span class="nm"><b>${esc(nom)}${alertaFicha(prueba ? r.mail : r.email)}</b><small>${sub}</small></span><span>${est}</span></button>`;
 }
@@ -2130,7 +2136,7 @@ function vTablero() {
   const vig = state.alumnos.filter(a => a.activo && !sinPlan(a) && (!a.vence || a.vence >= H));
   const vencidas = state.alumnos.filter(a => a.activo && !sinPlan(a) && a.vence && a.vence < H);
   // Ingreso mensual: precio del plan con el descuento de la forma de pago, llevado a un mes
-  const mensual = a => { const p = PLANES.find(x => x.id === a.plan), g = PAGOS.find(x => x.id === a.pago); return p ? p.precio * (1 - ((g && g.desc) || 0) / 100) : 0; };
+  const mensual = a => { const p = PLANES.find(x => x.id === a.plan), g = PAGOS.find(x => x.id === a.pago); return p && !(g && g.sinCargo) ? p.precio * (1 - ((g && g.desc) || 0) / 100) : 0; };
   const ingreso = vig.reduce((t, a) => t + mensual(a), 0);
   const susc = vig.filter(a => PAGOS.find(x => x.id === a.pago)?.meses).length;
   // Ocupación de esta semana (lunes a viernes, sin horarios bloqueados)
