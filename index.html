@@ -1000,7 +1000,7 @@ function renderPrueba() {
     return;
   }
   const dias = diasReservables().filter(d => (dow(d) !== 0 && dow(d) !== 6) || slotsDelDia(cfg, d).length); // sin sábados ni domingos
-  const libre = (f, h) => { const n = state.turnos[slotId(f, h)] || 0; return n < cfg.capacidad && !bloqueo(f, h) && inicioMs(f, h) - ahora >= minAnt; };
+  const libre = (f, h) => { const n = state.turnos[slotId(f, h)] || 0; return n < capDia(cfg, f, h) && !bloqueo(f, h) && inicioMs(f, h) - ahora >= minAnt; };
   if (!pr.dia || !dias.includes(pr.dia)) pr.dia = dias.find(f => !diaBloqueado(f) && slotsDelDia(cfg, f).some(h => libre(f, h))) || dias[0];
   const f = pr.dia, slots = slotsDelDia(cfg, f);
   $app.innerHTML = `${demoBar()}<div class="wrap" style="padding-top:22px"><div class="center">${LOGO}</div>
@@ -1063,7 +1063,7 @@ async function prElegir(f, h) {
     if (chk && chk.porTelefono) d.nota = (d.nota ? d.nota + " · " : "") + "⚠ Tenía la ficha firmada con otro mail (ya vinculada)";
   }
   let ok = true;
-  try { await state.B.reservarPrueba(d, state.cfg.capacidad); }
+  try { await state.B.reservarPrueba(d, capDia(state.cfg, d.fecha, d.hora)); }
   catch (e) { ok = false; console.error(e);
     if (String(e?.message) === MSG_PRUEBA_USADA) modal({title: "Ya estás registrada", cancel: "", ok: "Entendido",
       html: `<p>${esc(MSG_PRUEBA_USADA)}</p><p style="margin-top:12px"><a class="btn" style="width:100%" target="_blank" href="${waLink(WHATSAPP, "Hola! Quería reservar una clase de prueba pero mi mail ya figura registrado.")}">Escribir por WhatsApp</a></p>`});
@@ -1361,7 +1361,7 @@ function semanaAlumna(al, camb) {
       ${dB ? `<div class="small muted" style="padding:8px 0">Sin clases${dB.motivo ? ": " + esc(dB.motivo) : ""}</div>` : !slots.length ? `<div class="small muted" style="padding:8px 0">Sin clases</div>` : `
       ${motivo ? `<div class="small" style="color:var(--warn);margin-top:4px">${esc(motivo)}</div>` : ""}
       ${slots.map(h => {
-        const sid = slotId(d, h), n = state.turnos[sid] || 0, libres = cfg.capacidad - n;
+        const sid = slotId(d, h), n = state.turnos[sid] || 0, libres = capDia(cfg, d, h) - n;
         const mine = state.mis.some(r => r.slot === sid), past = inicioMs(d, h) + (libreAl(al) ? (Number(cfg.duracion) || 20) * 60e3 : 0) <= ahora, blk = bloqueo(d, h);
         const cls = mine ? "mine" : past ? "past" : blk ? "blk" : libres <= 0 ? "full" : "";
         const txt = mine ? "Tu turno" : past ? "—" : blk ? "No disp." : libres <= 0 ? "Completo" : `${libres} lugar${libres === 1 ? "" : "es"}`;
@@ -1388,7 +1388,7 @@ async function clickSlot(f, h) {
     ok: camb ? "Cambiar" : "Reservar"
   });
   if (!ok) return;
-  const done = await run(() => camb ? state.B.cambiar(camb, f, h, {cap: state.cfg.capacidad}) : state.B.reservar(state.user.email, f, h, {cap: state.cfg.capacidad}),
+  const done = await run(() => camb ? state.B.cambiar(camb, f, h, {cap: capDia(state.cfg, f, h)}) : state.B.reservar(state.user.email, f, h, {cap: capDia(state.cfg, f, h)}),
     camb ? "¡Listo! Turno cambiado" : "¡Listo! Turno reservado");
   if (done) state.cambiando = null;
   await refrescarMis();
@@ -1544,11 +1544,11 @@ function vAgenda() {
     <div class="row small muted" style="margin-top:10px;gap:14px"><span>✅ ${pres} presentes</span><span>❌ ${aus} ausentes</span><span>💵 ${plata(efDia)} efectivo hoy</span>${adm ? `<span>· ${plata(efMes)} en ${nombreMes(f.slice(0,7))}</span>` : ""}</div></div>
     ${dB ? `<div class="note">${dB.feriado ? "Feriado" : "Día bloqueado"}${dB.motivo ? ": " + esc(dB.motivo) : ""}. Nadie puede reservar.${adm ? (dB.feriado ? ` <button class="link" data-a="feriado" data-f="${f}" data-v="abierto">Abrir igual</button>` : ` <button class="link" data-a="delBloq" data-id="${esc(dB.id)}">Desbloquear</button>`) : ""}</div>`
       : feriadoDe(f) ? `<div class="note acc">${esc(feriadoDe(f).motivo)} (${feriadoDe(f).tipo}): el gimnasio está abierto.${adm ? ` <button class="link" data-a="feriado" data-f="${f}" data-v="cerrado">Cerrar este día</button>` : ""}</div>` : ""}
-    ${!horas.length ? `<div class="empty">No hay horarios configurados este día</div>` : `<div class="card">${horas.map(h => {
+    ${sin3Btn(f, adm)}${!horas.length ? `<div class="empty">No hay horarios configurados este día</div>` : `<div class="card">${horas.map(h => {
       const rs = porSlot[h] || [], blk = bloqueo(f, h), fuera = !slotsDelDia(cfg, f).includes(h);
-      return `<div class="agslot"><div class="row between"><div><b>${h}</b> <span class="sub">${rs.length}/${cfg.capacidad}</span>
+      return `<div class="agslot"><div class="row between"><div><b>${h}</b> <span class="sub">${rs.length}/${capDia(cfg, f, h)}</span>
           ${blk ? `<span class="badge warn">bloqueado</span>` : ""}${fuera ? `<span class="badge">fuera de horario</span>` : ""}</div>
-        <div class="row">${!blk ? `<button class="btn sec sm" data-a="agAdd" data-h="${h}">+ Agregar</button>` : ""}</div></div>
+        <div class="row">${!blk ? `<button class="btn sec sm" data-a="agAdd" data-h="${h}">+ Agregar</button>` : ""}${sin3SlotBtn(f, h, adm)}</div></div>
         ${rs.map(r => { const a = esPrueba(r) ? null : alumnoDe(r.email);
           return `<div class="person"><span class="name">${esc(nombreRes(r))}${alertaFicha(esPrueba(r) ? r.mail : r.email)}${esPrueba(r) ? ` <span class="badge prueba">PRUEBA</span>` + alertaPruebaRep(r) : ""}${badgeSinCargo(r)}${r.pago ? ` <span class="badge ok">💵 ${plata(r.pago.monto)}</span>` : ""}</span>
             ${esPrueba(r) && r.telefono && adm ? `<a class="att" style="text-decoration:none" target="_blank" href="${waLink(r.telefono, `Hola ${esc((r.nombre||"").split(" ")[0])}! Te escribimos de PowerFit por tu clase de prueba del ${fmtLargo(r.fecha)} a las ${r.hora}.`)}">WhatsApp</a>` : ""}
@@ -1581,6 +1581,26 @@ function vAgendaSemana() {
   <div class="semana">${dias.map(d => colDia(d, rsem.filter(r => r.fecha === d), adm)).join("")}</div>
   <p class="small muted center">Tocá una persona para marcar presente, cobrar en efectivo, ver la ficha o mover el turno.</p>`;
 }
+// 3er lugar: las dueñas pueden bloquearlo por día o por horario (por ejemplo, si falla un traje o el MCI).
+// Ese día u horario el turno admite hasta 2 personas aunque "Personas por turno" sea 3.
+// Se guarda en cfg.sin3: {"AAAA-MM-DD": true} para todo el día, {"AAAA-MM-DD_HH:MM": true} para un horario.
+function capDia(cfg, f, h) {
+  const c = Number(cfg && cfg.capacidad) || 2, s = (cfg && cfg.sin3) || {};
+  return s[f] || (h && s[f + "_" + h]) ? Math.min(c, 2) : c;
+}
+const sin3Activo = (cfg, d) => (Number(cfg.capacidad) || 2) >= 3 && !diaBloqueado(d) && slotsDelDia(cfg, d).length && d >= hoy();
+function sin3Btn(d, adm) {
+  const cfg = state.cfg;
+  if (!adm || !sin3Activo(cfg, d)) return "";
+  const off = !!(cfg.sin3 && cfg.sin3[d]);
+  return `<button class="btn sec sm" style="width:100%;margin:6px 0 2px;${off ? "border-color:var(--warn);color:var(--warn)" : ""}" data-a="sin3" data-f="${d}" data-v="${off ? "" : "1"}">${off ? "🚫 3er lugar bloqueado todo el día · habilitar" : "Bloquear 3er lugar todo el día"}</button>`;
+}
+function sin3SlotBtn(f, h, adm) {
+  const cfg = state.cfg;
+  if (!adm || !sin3Activo(cfg, f) || (cfg.sin3 && cfg.sin3[f])) return "";
+  const off = !!(cfg.sin3 && cfg.sin3[f + "_" + h]);
+  return `<button class="btn sec sm" style="${off ? "border-color:var(--warn);color:var(--warn)" : ""}" data-a="sin3" data-f="${f}" data-h="${h}" data-v="${off ? "" : "1"}">${off ? "🚫 3er lugar bloqueado · habilitar" : "Bloquear 3er lugar"}</button>`;
+}
 function colDia(d, rs, adm) {
   const cfg = state.cfg, dB = diaBloqueado(d), fer = feriadoDe(d);
   const horas = [...new Set([...slotsDelDia(cfg, d), ...rs.map(r => r.hora)])].sort();
@@ -1590,16 +1610,16 @@ function colDia(d, rs, adm) {
       <div class="row" style="gap:6px">${d === hoy() ? `<span class="hoytag">HOY</span>` : ""}${adm && !dB && slotsDelDia(cfg, d).length && d >= hoy() ? `<button class="btn sec sm" data-a="agAddDia" data-f="${d}" title="Agregar alumna">+</button>` : ""}</div></div>
     ${dB ? `<div class="note" style="margin:6px 0 0">${dB.feriado ? "Feriado" : "Cerrado"}${dB.motivo ? ": " + esc(dB.motivo) : ""}</div>`
       : fer ? `<div class="small muted">${esc(fer.motivo)} · abierto</div>` : ""}
-    ${bloques || `<div class="empty small" style="padding:14px 0">Sin actividades</div>`}</div>`;
+    ${sin3Btn(d, adm)}${bloques || `<div class="empty small" style="padding:14px 0">Sin actividades</div>`}</div>`;
 }
 function bloqueSlot(d, h, rs, adm) {
   const cfg = state.cfg, blk = bloqueo(d, h), pasado = inicioMs(d, h) < Date.now() - 864e5;
   // Horario sin reservas: se muestra como libre, para ver qué turnos no se tomaron
   if (!rs.length) { const futuro = inicioMs(d, h) > Date.now();
     return `<div class="blq"><div class="blqh" style="background:transparent;color:var(--muted)"><div><b style="color:var(--text)">${h}</b>${blk ? "No disponible" : futuro ? "Libre" : "Sin reservas"}</div>
-      <div class="row" style="gap:8px"><span>0/${cfg.capacidad}</span>${!blk ? `<button class="mas" style="color:var(--text);border-color:var(--text)" data-a="agAdd" data-f="${d}" data-h="${h}" title="Agregar">+</button>` : ""}</div></div></div>`; }
+      <div class="row" style="gap:8px"><span>0/${capDia(cfg, d, h)}</span>${!blk ? `<button class="mas" style="color:var(--text);border-color:var(--text)" data-a="agAdd" data-f="${d}" data-h="${h}" title="Agregar">+</button>` : ""}</div></div></div>`; }
   return `<div class="blq"><div class="blqh"><div><b>${h}</b>Electrofitness<div class="small" style="opacity:.7">${cfg.duracion} min</div></div>
-      <div class="row" style="gap:8px"><span>${rs.length}/${cfg.capacidad}</span>${!blk && rs.length < cfg.capacidad ? `<button class="mas" data-a="agAdd" data-f="${d}" data-h="${h}" title="Agregar">+</button>` : ""}</div></div>
+      <div class="row" style="gap:8px"><span>${rs.length}/${capDia(cfg, d, h)}</span>${!blk && rs.length < capDia(cfg, d, h) ? `<button class="mas" data-a="agAdd" data-f="${d}" data-h="${h}" title="Agregar">+</button>` : ""}</div></div>
     ${rs.map(personaFila).join("")}</div>`;
 }
 function personaFila(r) {
@@ -1624,7 +1644,7 @@ async function agregarEnDia(d) {
   if (!horas.length) return toast("No quedan horarios ese día");
   const ocup = h => resPool().filter(r => r.fecha === d && r.hora === h).length;
   const box = await modal({title: "Agregar · " + fmtLargo(d), ok: "Seguir", html: `<label>Horario</label><select name="h">${horas.map(h =>
-    `<option value="${h}">${h} · ${ocup(h)}/${state.cfg.capacidad}</option>`).join("")}</select>`});
+    `<option value="${h}">${h} · ${ocup(h)}/${capDia(state.cfg, d, h)}</option>`).join("")}</select>`});
   if (box) agAgregar(box.querySelector("[name=h]").value, d);
 }
 async function accionesPersona(id) {
@@ -2141,7 +2161,7 @@ function vTablero() {
   const susc = vig.filter(a => PAGOS.find(x => x.id === a.pago)?.meses).length;
   // Ocupación de esta semana (lunes a viernes, sin horarios bloqueados)
   const lun = lunesDe(H); let cap = 0;
-  for (let i = 0; i < 5; i++) { const d = addDays(lun, i); if (diaBloqueado(d)) continue; cap += slotsDelDia(cfg, d).filter(h => !bloqueo(d, h)).length * cfg.capacidad; }
+  for (let i = 0; i < 5; i++) { const d = addDays(lun, i); if (diaBloqueado(d)) continue; cap += slotsDelDia(cfg, d).filter(h => !bloqueo(d, h)).length * capDia(cfg, d); }
   const semRes = (state.resRango || []).filter(r => r.fecha >= lun && r.fecha <= addDays(lun, 6)).length;
   const ocup = cap ? Math.round(semRes / cap * 100) : 0;
   // Asistencia de los últimos 30 días (solo turnos donde se marcó presente o ausente)
@@ -2423,7 +2443,7 @@ async function agAgregar(h, fecha) {
   const email = sel;
   if (!email) return toast("Elegí a la alumna de la lista");
   const avisos = [];
-  if (ya.length >= state.cfg.capacidad) avisos.push(`El turno ya tiene ${ya.length}/${state.cfg.capacidad} personas`);
+  if (ya.length >= capDia(state.cfg, f, h)) avisos.push(`El turno ya tiene ${ya.length}/${capDia(state.cfg, f, h)} personas`);
   const mis = (await state.B.reservasRango(addDays(f, -1), addDays(f, 1))).filter(r => r.email === email);
   const mismoDia = mis.find(r => r.fecha === f);
   if (mismoDia) return modal({title: "No se puede", cancel: "", ok: "Entendido",
@@ -2447,7 +2467,7 @@ async function agregarPruebaAdmin(f, h, box, nota, ocupados) {
   if (d.mail && !esMailOk(d.mail)) return toast("Revisá el mail");
   if (!d.mail && d.telefono.replace(/\D/g, "").length < 8) return toast("Poné el mail o el WhatsApp");
   const avisos = [];
-  if (ocupados >= state.cfg.capacidad) avisos.push(`El turno ya tiene ${ocupados}/${state.cfg.capacidad} personas`);
+  if (ocupados >= capDia(state.cfg, f, h)) avisos.push(`El turno ya tiene ${ocupados}/${capDia(state.cfg, f, h)} personas`);
   if (d.mail && alumnoDe(d.mail)) avisos.push(`${d.mail} ya está registrada como alumna`);
   const previa = (state.pruebas || []).concat(state.pruebasTodas || []).find(r => r.mail && r.mail === d.mail);
   if (previa) avisos.push(`Ya tiene una clase de prueba cargada (${fmtLargo(previa.fecha)} ${previa.hora})`);
@@ -2478,7 +2498,7 @@ async function agMover(id) {
   // las profes también mueven turnos (si una alumna adelanta en el gym), pero sin pasarse del cupo del horario
   const esAdm = state.rol === "admin";
   if (!esAdm && slotsDelDia(state.cfg, f).indexOf(h) < 0) return toast("Ese horario no está disponible");
-  if (await run(() => state.B.cambiar(r, f, h, {admin: esAdm, cap: state.cfg.capacidad}), "Turno movido")) { await cargarAdmin(); renderAdmin(); }
+  if (await run(() => state.B.cambiar(r, f, h, {admin: esAdm, cap: capDia(state.cfg, f, h)}), "Turno movido")) { await cargarAdmin(); renderAdmin(); }
 }
 /* ---------- Mails masivos ---------- */
 const PLANTILLAS_BASE = [
@@ -2633,7 +2653,7 @@ async function saveCfg() {
     capacidad: Math.max(1, Number(g("cCap").value) || 1), intervalo: Math.max(5, Number(g("cInt").value) || 30),
     duracion: Math.max(5, Number(g("cDur").value) || 20), cancelMin: Math.max(0, Math.round(Number(g("cCan").value) || 0)),
     diasAnticipacion: Math.max(1, Number(g("cDias").value) || 30), maxSemana: Math.max(1, Number(g("cMaxSem").value) || 3), maxSeguidos: Math.max(1, Number(g("cMaxSeg").value) || 2), horarios: {},
-    mpComision: Math.max(0, Number(g("cMpCom").value) || 0), feriadosEx: state.cfg.feriadosEx || {}, horariosDesde: g("cDesde").value || "", horariosNuevos: {}
+    mpComision: Math.max(0, Number(g("cMpCom").value) || 0), feriadosEx: state.cfg.feriadosEx || {}, sin3: state.cfg.sin3 || {}, horariosDesde: g("cDesde").value || "", horariosNuevos: {}
   };
   for (let d = 0; d < 7; d++) { c.horarios[String(d)] = g("cH" + d).value.trim(); c.horariosNuevos[String(d)] = g("cN" + d).value.trim(); }
   const malos = [...Object.values(c.horarios), ...Object.values(c.horariosNuevos)].filter(v => v && !v.split(",").every(r => /^\s*\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\s*$/.test(r)));
@@ -2810,6 +2830,23 @@ document.addEventListener("click", async e => {
     case "agMover": agMover(el.dataset.id); break;
     case "agDel": quitarDelTurno(el.dataset.id); break;
     case "pago": registrarPago(el.dataset.id); break;
+    case "sin3": {
+      const f = el.dataset.f, h = el.dataset.h || "", key = h ? f + "_" + h : f;
+      const c = JSON.parse(JSON.stringify(state.cfg)); c.sin3 = {...(c.sin3 || {})};
+      if (el.dataset.v) { c.sin3[key] = true; if (!h) Object.keys(c.sin3).forEach(k => { if (k.startsWith(f + "_")) delete c.sin3[k]; }); }
+      else delete c.sin3[key];
+      const msg = el.dataset.v ? (h ? "3er lugar bloqueado a las " + h : "3er lugar bloqueado todo el día") : "3er lugar habilitado";
+      if (await run(() => B.saveConfig(c), msg)) {
+        state.cfg = c; await cargarAdmin(); renderAdmin();
+        if (el.dataset.v) {
+          const rs = await B.reservasRango(f, f), por = {};
+          rs.forEach(r => { if (!h || r.hora === h) por[r.hora] = (por[r.hora] || 0) + 1; });
+          const llenos = Object.keys(por).filter(x => por[x] > 2).sort();
+          if (llenos.length) await modal({title: "Ya hay turnos con 3 personas", cancel: "", ok: "Entendido",
+            html: `<p class="sub">Ya tienen 3 personas: <b>${llenos.join(", ")}</b>. No se mueven solas: si hace falta, mové a alguien desde la Agenda.</p>`});
+        }
+      }
+      break; }
     case "feriado": {
       const c = JSON.parse(JSON.stringify(state.cfg)); c.feriadosEx = {...(c.feriadosEx || {}), [el.dataset.f]: el.dataset.v};
       if (await run(() => B.saveConfig(c), el.dataset.v === "cerrado" ? "Día cerrado" : "Día abierto")) {
