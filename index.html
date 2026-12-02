@@ -1581,25 +1581,36 @@ function vAgendaSemana() {
   <div class="semana">${dias.map(d => colDia(d, rsem.filter(r => r.fecha === d), adm)).join("")}</div>
   <p class="small muted center">Tocá una persona para marcar presente, cobrar en efectivo, ver la ficha o mover el turno.</p>`;
 }
-// 3er lugar: las dueñas pueden bloquearlo por día o por horario (por ejemplo, si falla un traje o el MCI).
-// Ese día u horario el turno admite hasta 2 personas aunque "Personas por turno" sea 3.
-// Se guarda en cfg.sin3: {"AAAA-MM-DD": true} para todo el día, {"AAAA-MM-DD_HH:MM": true} para un horario.
+// 3er lugar por día u horario (si falla un traje o el MCI, o como excepción para una clienta).
+// Si "Personas por turno" es 2, las dueñas pueden HABILITAR un 3er lugar (cfg.con3);
+// si es 3, pueden BLOQUEARLO (cfg.sin3). Claves: "AAAA-MM-DD" (todo el día) o "AAAA-MM-DD_HH:MM" (un horario).
 function capDia(cfg, f, h) {
-  const c = Number(cfg && cfg.capacidad) || 2, s = (cfg && cfg.sin3) || {};
-  return s[f] || (h && s[f + "_" + h]) ? Math.min(c, 2) : c;
+  const c = Number(cfg && cfg.capacidad) || 2, s = (cfg && cfg.sin3) || {}, x = (cfg && cfg.con3) || {};
+  if (s[f] || (h && s[f + "_" + h])) return Math.min(c, 2);
+  if (x[f] || (h && x[f + "_" + h])) return Math.max(c, 3);
+  return c;
 }
-const sin3Activo = (cfg, d) => (Number(cfg.capacidad) || 2) >= 3 && !diaBloqueado(d) && slotsDelDia(cfg, d).length && d >= hoy();
+const modo3 = cfg => (Number(cfg.capacidad) || 2) >= 3 ? "sin3" : "con3";
+const sin3Activo = (cfg, d) => !diaBloqueado(d) && slotsDelDia(cfg, d).length && d >= hoy();
+function boton3(f, h, on, m) {
+  const blq = m === "sin3";
+  const txt = h ? (on ? (blq ? "🚫 3er lugar bloqueado · habilitar" : "✅ 3er lugar habilitado · quitar") : (blq ? "Bloquear 3er lugar" : "Habilitar 3er lugar"))
+    : (on ? (blq ? "🚫 3er lugar bloqueado todo el día · habilitar" : "✅ 3er lugar habilitado todo el día · quitar") : (blq ? "Bloquear 3er lugar todo el día" : "Habilitar 3er lugar todo el día"));
+  const est = on ? (blq ? "border-color:var(--warn);color:var(--warn)" : "border-color:var(--ok);color:var(--ok)") : "";
+  return `<button class="btn sec sm" style="${h ? "" : "width:100%;margin:6px 0 2px;"}${est}" data-a="sin3" data-m="${m}" data-f="${f}" data-h="${h || ""}" data-v="${on ? "" : "1"}">${txt}</button>`;
+}
 function sin3Btn(d, adm) {
   const cfg = state.cfg;
   if (!adm || !sin3Activo(cfg, d)) return "";
-  const off = !!(cfg.sin3 && cfg.sin3[d]);
-  return `<button class="btn sec sm" style="width:100%;margin:6px 0 2px;${off ? "border-color:var(--warn);color:var(--warn)" : ""}" data-a="sin3" data-f="${d}" data-v="${off ? "" : "1"}">${off ? "🚫 3er lugar bloqueado todo el día · habilitar" : "Bloquear 3er lugar todo el día"}</button>`;
+  const m = modo3(cfg);
+  return boton3(d, "", !!(cfg[m] && cfg[m][d]), m);
 }
 function sin3SlotBtn(f, h, adm) {
   const cfg = state.cfg;
-  if (!adm || !sin3Activo(cfg, f) || (cfg.sin3 && cfg.sin3[f])) return "";
-  const off = !!(cfg.sin3 && cfg.sin3[f + "_" + h]);
-  return `<button class="btn sec sm" style="${off ? "border-color:var(--warn);color:var(--warn)" : ""}" data-a="sin3" data-f="${f}" data-h="${h}" data-v="${off ? "" : "1"}">${off ? "🚫 3er lugar bloqueado · habilitar" : "Bloquear 3er lugar"}</button>`;
+  if (!adm || !sin3Activo(cfg, f)) return "";
+  const m = modo3(cfg);
+  if (cfg[m] && cfg[m][f]) return "";
+  return boton3(f, h, !!(cfg[m] && cfg[m][f + "_" + h]), m);
 }
 function colDia(d, rs, adm) {
   const cfg = state.cfg, dB = diaBloqueado(d), fer = feriadoDe(d);
@@ -2653,7 +2664,7 @@ async function saveCfg() {
     capacidad: Math.max(1, Number(g("cCap").value) || 1), intervalo: Math.max(5, Number(g("cInt").value) || 30),
     duracion: Math.max(5, Number(g("cDur").value) || 20), cancelMin: Math.max(0, Math.round(Number(g("cCan").value) || 0)),
     diasAnticipacion: Math.max(1, Number(g("cDias").value) || 30), maxSemana: Math.max(1, Number(g("cMaxSem").value) || 3), maxSeguidos: Math.max(1, Number(g("cMaxSeg").value) || 2), horarios: {},
-    mpComision: Math.max(0, Number(g("cMpCom").value) || 0), feriadosEx: state.cfg.feriadosEx || {}, sin3: state.cfg.sin3 || {}, horariosDesde: g("cDesde").value || "", horariosNuevos: {}
+    mpComision: Math.max(0, Number(g("cMpCom").value) || 0), feriadosEx: state.cfg.feriadosEx || {}, sin3: state.cfg.sin3 || {}, con3: state.cfg.con3 || {}, horariosDesde: g("cDesde").value || "", horariosNuevos: {}
   };
   for (let d = 0; d < 7; d++) { c.horarios[String(d)] = g("cH" + d).value.trim(); c.horariosNuevos[String(d)] = g("cN" + d).value.trim(); }
   const malos = [...Object.values(c.horarios), ...Object.values(c.horariosNuevos)].filter(v => v && !v.split(",").every(r => /^\s*\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\s*$/.test(r)));
@@ -2831,17 +2842,18 @@ document.addEventListener("click", async e => {
     case "agDel": quitarDelTurno(el.dataset.id); break;
     case "pago": registrarPago(el.dataset.id); break;
     case "sin3": {
-      const f = el.dataset.f, h = el.dataset.h || "", key = h ? f + "_" + h : f;
-      const c = JSON.parse(JSON.stringify(state.cfg)); c.sin3 = {...(c.sin3 || {})};
-      if (el.dataset.v) { c.sin3[key] = true; if (!h) Object.keys(c.sin3).forEach(k => { if (k.startsWith(f + "_")) delete c.sin3[k]; }); }
-      else delete c.sin3[key];
-      const msg = el.dataset.v ? (h ? "3er lugar bloqueado a las " + h : "3er lugar bloqueado todo el día") : "3er lugar habilitado";
+      const f = el.dataset.f, h = el.dataset.h || "", m = el.dataset.m === "con3" ? "con3" : "sin3", key = h ? f + "_" + h : f;
+      const c = JSON.parse(JSON.stringify(state.cfg)); c[m] = {...(c[m] || {})};
+      if (el.dataset.v) { c[m][key] = true; if (!h) Object.keys(c[m]).forEach(k => { if (k.startsWith(f + "_")) delete c[m][k]; }); }
+      else delete c[m][key];
+      const blq = m === "sin3";
+      const msg = el.dataset.v ? (blq ? "3er lugar bloqueado" : "3er lugar habilitado") + (h ? " a las " + h : " todo el día") : (blq ? "3er lugar habilitado de nuevo" : "3er lugar quitado");
       if (await run(() => B.saveConfig(c), msg)) {
         state.cfg = c; await cargarAdmin(); renderAdmin();
-        if (el.dataset.v) {
+        if (blq === !!el.dataset.v) {
           const rs = await B.reservasRango(f, f), por = {};
           rs.forEach(r => { if (!h || r.hora === h) por[r.hora] = (por[r.hora] || 0) + 1; });
-          const llenos = Object.keys(por).filter(x => por[x] > 2).sort();
+          const llenos = Object.keys(por).filter(x => por[x] > capDia(c, f, x)).sort();
           if (llenos.length) await modal({title: "Ya hay turnos con 3 personas", cancel: "", ok: "Entendido",
             html: `<p class="sub">Ya tienen 3 personas: <b>${llenos.join(", ")}</b>. No se mueven solas: si hace falta, mové a alguien desde la Agenda.</p>`});
         }
