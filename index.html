@@ -2250,9 +2250,29 @@ function vAlumnos() {
         ${cupoMes(a) && a.activo !== false ? (() => { const c = cicloDe(a, hoy()); return `<div class="sub">Cupo del ${fmtDM(c.desde)} al ${fmtDM(c.hasta)}: ${enCiclo((state.resRango || []).filter(r => r.email === a.email), c)} de ${cupoMes(a)} turnos</div>`; })() : ""}
         <div class="sub">${nombreMes(ym)}: ${s.usadas} turnos · presente ${s.vino} · ausente ${s.falto}</div>
         ${a.notas ? `<div class="small" style="margin-top:4px">⚠️ ${esc(a.notas)}</div>` : ""}
-        <button class="btn sec sm" style="margin-top:8px" data-a="alTurnos" data-e="${esc(a.email)}">📅 Ver sus turnos</button> <button class="btn sec sm" style="margin-top:8px" data-a="alAnot" data-e="${esc(a.email)}" data-n="${esc(a.nombre || a.email)}">🗒 Anotaciones</button></div>`; }).join("") : `<div class="empty">No hay alumnos para mostrar</div>`}`;
+        <button class="btn sec sm" style="margin-top:8px" data-a="alTurnos" data-e="${esc(a.email)}">📅 Ver sus turnos</button> <button class="btn sec sm" style="margin-top:8px" data-a="alAnot" data-e="${esc(a.email)}" data-n="${esc(a.nombre || a.email)}">🗒 Anotaciones</button>${a.activo !== false ? ` <button class="btn sec sm" style="margin-top:8px;color:var(--bad)" data-a="alBaja" data-e="${esc(a.email)}">⛔ Baja de plan</button>` : ""}</div>`; }).join("") : `<div class="empty">No hay alumnos para mostrar</div>`}`;
 }
 // Historial de turnos de una alumna: los que vienen y los que ya pasaron, con asistencia y pagos en efectivo
+// Baja de plan (problemas con una alumna, devolución, baja anticipada): borra sus turnos futuros,
+// la deja inactiva y anota el motivo en sus notas. Los turnos que ya pasaron quedan en el historial.
+async function bajaPlan(email) {
+  const a = alumnoDe(email); if (!a) return toast("No encontré a esa alumna");
+  let rs; try { rs = await state.B.reservasDe(email); } catch (e) { return toast(traducirError(e)); }
+  const fut = rs.filter(r => inicioMs(r.fecha, r.hora) > Date.now()).sort((x, y) => (x.fecha + x.hora).localeCompare(y.fecha + y.hora));
+  const lista = fut.slice(0, 8).map(r => fmtDM(r.fecha) + " " + r.hora).join(", ") + (fut.length > 8 ? "…" : "");
+  const box = await modal({title: "Baja de plan · " + (a.nombre || email), ok: "Dar de baja", danger: true,
+    html: `<p class="sub">Se borran sus <b>${fut.length}</b> turno${fut.length === 1 ? "" : "s"} futuro${fut.length === 1 ? "" : "s"}${fut.length ? " (" + lista + ")" : ""} y queda inactiva. Los turnos que ya pasaron quedan en su historial.</p>`
+      + (a.mpSuscripcion ? `<p class="sub" style="color:var(--warn)">Tiene débito automático de Mercado Pago: cancelalo también en Mercado Pago, la app no lo corta.</p>` : "")
+      + `<label>Motivo (opcional)</label><input name="mot" placeholder="Ej: se le devolvió el dinero">`});
+  if (!box) return;
+  const mot = String(box.querySelector?.("[name=mot]")?.value || "").trim();
+  const nota = "Baja de plan " + fmtDM(hoy()) + (mot ? ": " + mot : "");
+  const ok = await run(async () => {
+    for (const r of fut) await state.B.cancelar(r);
+    await state.B.saveAlumno({...a, activo: false, baja: hoy(), notas: [a.notas, nota].filter(Boolean).join(" · ")});
+  }, "Baja de plan hecha");
+  if (ok) { await cargarAdmin(); renderAdmin(); }
+}
 async function turnosAlumna(email) {
   const a = alumnoDe(email);
   let rs;
@@ -2842,6 +2862,7 @@ document.addEventListener("click", async e => {
     case "vista": state.vista = el.dataset.v; renderAdmin(); break;
     case "agAddDia": agregarEnDia(el.dataset.f); break;
     case "persona": accionesPersona(el.dataset.id); break;
+    case "alBaja": bajaPlan(el.dataset.e); break;
     case "agMover": agMover(el.dataset.id); break;
     case "agDel": quitarDelTurno(el.dataset.id); break;
     case "pago": registrarPago(el.dataset.id); break;
