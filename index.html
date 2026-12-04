@@ -1314,14 +1314,15 @@ async function aprobarComprobante(id) {
   const h = hoy(), meses0 = PAGOS.find(x => x.id === a.pago)?.meses || 1;
   // el plan arranca el día que pagó (fecha del comprobante), no desde el vencimiento anterior
   let ini0 = c.fecha && c.fecha <= h ? c.fecha : h;
-  // Si paga el mismo día que le vence el plan, ese día (y su turno) es del plan anterior: el nuevo arranca al día siguiente
-  const pagoAlVencer = a.vence && ini0 === a.vence;
+  // Si paga antes de que le venza el plan (o el mismo día), los días que le quedan son del plan anterior:
+  // el nuevo arranca al día siguiente del vencimiento, así los dos planes no se solapan
+  const pagoAlVencer = a.vence && ini0 <= a.vence && (!a.inicio || ini0 >= a.inicio);
   if (pagoAlVencer) ini0 = addDays(a.vence, 1);
   const box = await modal({title: "Aprobar y renovar", ok: "Aprobar", html: `<p><b>${esc(a.nombre || a.email)}</b>${c.monto ? " · pagó " + plata(c.monto) : ""}</p>
     <div class="grid2"><div><label>Nuevo inicio</label><input type="date" name="i" value="${ini0}"></div>
     <div><label>Meses que paga</label><select name="m">${[1, 2, 3].map(n => `<option value="${n}" ${n === meses0 ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
     <p class="sub" style="margin-top:10px">Vence: <b id="cVence"></b></p>
-    ${pagoAlVencer ? `<p class="small muted" style="margin-top:6px">Pagó el día que le vencía el plan (${fmtFecha(a.vence)}): ese día cuenta para el plan anterior, así que el nuevo arranca el ${fmtFecha(ini0)}.</p>` : ""}
+    ${pagoAlVencer ? `<p class="small muted" style="margin-top:6px">Todavía tiene el plan anterior hasta el ${fmtFecha(a.vence)}: hasta ese día cuenta para el plan viejo, así que el nuevo arranca el ${fmtFecha(ini0)} para que no se solapen. Si ya usó todas las clases del plan anterior, podés cambiar la fecha.</p>` : ""}
     ${a.mpSuscripcion ? `<div class="note" style="margin-top:10px">⚠️ Esta alumna paga con débito automático de Mercado Pago: el plan se renueva solo con cada cobro. Si este comprobante es de ese mismo débito, no hace falta aprobarlo (rechazalo con el motivo "ya se acreditó por débito").</div>` : ""}
     <label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" name="av" checked style="width:20px;height:20px"> Avisarle por mail que el pago está aprobado</label>`,
     onOpen: b => { const i = b.querySelector("[name=i]"), m = b.querySelector("[name=m]"), v = b.querySelector("#cVence");
@@ -1780,7 +1781,7 @@ async function registrarPago(id) {
       <label>Nota (opcional)</label><input name="nota" value="${esc(p.nota || "")}">
       ${!esPrueba(r) && alumnoDe(r.email) && !r.pago ? `<label class="chk" style="margin-top:12px"><input type="checkbox" name="pack"> Es el pago de un pack nuevo: arranca con esta clase</label>
       <div id="packOp" style="display:none"><label>Plan</label><select name="plan">${PLANES.map(x => `<option value="${x.id}" ${(alumnoDe(r.email).plan || "2x") === x.id ? "selected" : ""}>${x.nombre} (${x.cupoMes} clases)</option>`).join("")}</select>
-      <p class="small muted" style="margin-top:6px">${alumnoDe(r.email).vence === r.fecha ? `Hoy le vence el plan anterior, así que esta clase cuenta para ese plan: el pack nuevo va del ${fmtDM(addDays(r.fecha, 1))} al ${fmtDM(addMonths(addDays(r.fecha, 1), 1))}.` : `El pack va del ${fmtDM(r.fecha)} al ${fmtDM(addMonths(r.fecha, 1))}. Esta clase cuenta como la 1.`}</p></div>` : ""}
+      <p class="small muted" style="margin-top:6px">${alumnoDe(r.email).vence && alumnoDe(r.email).vence >= r.fecha && (alumnoDe(r.email).inicio || "") <= r.fecha ? `Todavía tiene el plan anterior hasta el ${fmtDM(alumnoDe(r.email).vence)}, así que esta clase cuenta para ese plan: el pack nuevo va del ${fmtDM(addDays(alumnoDe(r.email).vence, 1))} al ${fmtDM(addMonths(addDays(alumnoDe(r.email).vence, 1), 1))}.` : `El pack va del ${fmtDM(r.fecha)} al ${fmtDM(addMonths(r.fecha, 1))}. Esta clase cuenta como la 1.`}</p></div>` : ""}
       ${r.pago ? `<p class="small muted" style="margin-top:8px">Cargado por ${esc(nombreEquipo(p.por))}</p><button class="btn bad sm" style="margin-top:10px" data-quitar="1">Quitar pago</button>` : ""}`,
     onOpen: b => { const ck = b.querySelector("[name=pack]"); if (ck) ck.onchange = () => { b.querySelector("#packOp").style.display = ck.checked ? "" : "none"; };
       // Al elegir un pack se completa el monto y, si corresponde, el plan del pack nuevo
@@ -1799,7 +1800,7 @@ async function registrarPago(id) {
   const pack = !quitar && ckP && ckP.checked && al ? {plan: box.querySelector("[name=plan]").value} : null;
   // packPend: el programa de avisos activa el plan (también si lo carga una profe) y le manda el mail a la alumna
   // si es el día que le vence el plan anterior, esta clase es de ese plan y el pack nuevo arranca al día siguiente
-  if (pack) { pack.inicio = al.vence === r.fecha ? addDays(r.fecha, 1) : r.fecha; pack.vence = addMonths(pack.inicio, 1); v.pack = pack.plan; v.packInicio = pack.inicio; v.packVence = pack.vence; v.packPend = true; }
+  if (pack) { pack.inicio = al.vence && al.vence >= r.fecha && (al.inicio || "") <= r.fecha ? addDays(al.vence, 1) : r.fecha; pack.vence = addMonths(pack.inicio, 1); v.pack = pack.plan; v.packInicio = pack.inicio; v.packVence = pack.vence; v.packPend = true; }
   if (await run(async () => { await state.B.setPago(r, v);
       if (pack && state.rol === "admin") await state.B.saveAlumno({...al, plan: pack.plan, pago: "otro", inicio: pack.inicio, vence: pack.vence, activo: true, cuposHastaVence: false}); },
     pack ? (state.rol === "admin" ? "Pago registrado y plan activado hasta el " + fmtDM(pack.vence) + ". Le llega el mail en unos minutos" : "Pago registrado. En unos minutos se le activa el plan hasta el " + fmtDM(pack.vence) + " y le llega el mail") : quitar ? "Pago quitado" : "Pago registrado")) {
@@ -2382,12 +2383,12 @@ async function editarAlumno(email, prefill) {
   if (!a && alumnoDe(nuevo.email)) return toast("Ya existe un alumno con ese mail");
   const pMonto = Number(g("pagoMonto").value), pFecha = fechaEscrita(g("pagoFecha").value), pMedio = g("pagoMedio").value.trim() || "Transferencia";
   if (pMonto > 0 && !pFecha) return toast("Revisá la fecha del pago: escribila como 15/11/2026");
-  if (a && a.vence && nuevo.inicio && nuevo.inicio === a.vence && nuevo.inicio !== a.inicio) {
+  if (a && a.vence && nuevo.inicio && nuevo.inicio <= a.vence && a.inicio && nuevo.inicio > a.inicio) { // el plan nuevo arrancaría antes de que termine el anterior
     const sig = addDays(a.vence, 1), g2 = PAGOS.find(x => x.id === nuevo.pago);
     const r = await modal({title: "¿Desde qué día arranca el plan nuevo?", ok: "Desde el " + fmtDM(sig), cancel: "Dejar el " + fmtDM(nuevo.inicio),
-      html: `<p>El ${fmtFecha(a.vence)} es el día que le vencía el plan anterior, así que ese día (y su turno, si tiene) cuenta para el plan viejo.</p>
-        <p class="small muted" style="margin-top:8px">Si arranca el ${fmtFecha(sig)}, el vencimiento pasa a ser el ${fmtFecha(addDays(nuevo.vence || addMonths(nuevo.inicio, g2?.meses || 1), 1))}.</p>`});
-    if (r) { nuevo.vence = addDays(nuevo.vence || addMonths(nuevo.inicio, g2?.meses || 1), 1); nuevo.inicio = sig; }
+      html: `<p>El plan anterior le vence el ${fmtFecha(a.vence)}: hasta ese día (y sus turnos) cuenta para el plan viejo, así que si el nuevo arranca antes se solapan.</p>
+        <p class="small muted" style="margin-top:8px">Si arranca el ${fmtFecha(sig)}, el vencimiento pasa a ser el ${fmtFecha(addMonths(sig, g2?.meses || 1))}.</p>`});
+    if (r) { nuevo.inicio = sig; nuevo.vence = addMonths(sig, g2?.meses || 1); }
   }
   const cargarPago = pMonto > 0 && await confirmarSinDuplicar({nombre: nuevo.nombre, email: nuevo.email, fecha: pFecha, monto: pMonto});
   if (await run(() => state.B.saveAlumno(nuevo), "Guardado")) {
