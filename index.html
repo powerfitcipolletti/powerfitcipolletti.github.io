@@ -1456,7 +1456,8 @@ const yaEsAlumno = r => state.alumnos.some(a => (a.plan || a.activo) && ((r.tele
 // Aviso del horario nuevo de diciembre (se muestra a alumnas y profes hasta el 30/11 y después desaparece solo)
 const avisoHorarioDic = () => hoy() < "2026-12-01" ? `<div class="note acc"><b>📅 Desde el 1 de diciembre cambian los horarios</b>
   <div style="margin-top:4px">Lunes a jueves: de 8 a 11 y de 16 a 20:30<br>Viernes: de 8 a 10 y de 16 a 19</div></div>` : "";
-// Cartel rotativo de anuncios para las alumnas (cambia solo cada 6 segundos; se puede tocar un puntito para elegir)
+// Cartel rotativo de anuncios para las alumnas (cambia solo cada 10 segundos; se puede tocar un puntito, usar las flechas,
+// deslizar con el dedo para pasar, o mantenerlo apretado para frenarlo)
 const anunciosAlumnas = () => [
   // Aumento de enero: se ve hasta el 31/1/2027 y después desaparece solo
   hoy() <= "2027-01-31" ? `<b>📢 Actualización de valores en enero</b>
@@ -1484,10 +1485,24 @@ function cartelAnuncios() {
 }
 function mostrarAnuncio(i) {
   const rs = document.querySelectorAll(".rot .rs"), ds = document.querySelectorAll(".dots i"); if (!rs.length) return;
-  state.anIdx = ((i % rs.length) + rs.length) % rs.length;
+  state.anIdx = ((i % rs.length) + rs.length) % rs.length; state.anUlt = Date.now();
   rs.forEach((e, n) => e.classList.toggle("on", n === state.anIdx)); ds.forEach((e, n) => e.classList.toggle("on", n === state.anIdx));
 }
-setInterval(() => { if (document.querySelector(".rot") && !$modal.classList.contains("on")) mostrarAnuncio((state.anIdx || 0) + 1); }, 6000);
+const ANUNCIO_SEG = 10; // segundos que queda cada anuncio
+state.anUlt = Date.now();
+setInterval(() => { if (document.querySelector(".rot") && !$modal.classList.contains("on") && !state.anPausa && Date.now() - (state.anUlt || 0) >= ANUNCIO_SEG * 1000) mostrarAnuncio((state.anIdx || 0) + 1); }, 500);
+(() => {
+  // Con el dedo: mientras lo mantiene apretado se frena; si desliza a los costados pasa al anterior o al siguiente
+  let x0 = null, y0 = 0;
+  document.addEventListener("touchstart", e => { if (!e.target.closest(".rot")) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; state.anPausa = true; }, {passive: true});
+  document.addEventListener("touchend", e => {
+    if (x0 === null) return; const p = e.changedTouches[0], dx = p.clientX - x0, dy = p.clientY - y0; x0 = null; state.anPausa = false;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) mostrarAnuncio((state.anIdx || 0) + (dx < 0 ? 1 : -1)); else state.anUlt = Date.now();
+  }, {passive: true});
+  document.addEventListener("touchcancel", () => { if (x0 === null) return; x0 = null; state.anPausa = false; state.anUlt = Date.now(); }, {passive: true});
+  // En la compu: con el mouse encima del cartel se frena
+  document.addEventListener("pointerover", e => { if (e.pointerType === "mouse") { const s = !!e.target.closest(".rotw"); if (state.anPausa && !s) state.anUlt = Date.now(); state.anPausa = s; } });
+})();
 // Plata de Mercado Pago: lo que ya se puede transferir y lo próximo que se libera
 function mpEstadoPlata(x) {
   const pid = x.mpPago || (String(x.id).startsWith("mp_") ? x.id : ""), p = pid && (state.mpLib || []).find(q => q.id === pid);
