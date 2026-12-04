@@ -1468,11 +1468,6 @@ const anunciosAlumnas = () => [
     <div style="margin-top:4px">24/12: abrimos solo a la mañana (cerrado a la tarde)<br>25/12: cerrado<br>31/12: abrimos solo a la mañana (cerrado a la tarde)<br>1/1: cerrado</div>` : "",
   hoy() < "2026-12-01" ? `<b>📅 Desde el 1 de diciembre cambian los horarios</b>
     <div style="margin-top:4px">Lunes a jueves: de 8 a 11 y de 16 a 20:30<br>Viernes: de 8 a 10 y de 16 a 19</div>` : "",
-  // Promo "Vení de a dos" (para gente nueva): se ve hasta el 31/12/2026 y después desaparece sola
-  hoy() <= "2026-12-31" ? `<b>👯 Vení de a dos (solo en diciembre)</b>
-    <div style="margin-top:4px">Si alguien que conocés viene con otra persona a la clase de prueba gratis y <b>se anotan las dos</b>, cada una tiene <b>15% off</b> en su primer mes.</div>
-    <div class="small muted" style="margin-top:4px">Para quienes nunca tuvieron un plan. No aplica a suscripciones ni se suma con otras promos.</div>
-    <a class="btn sec sm" style="display:inline-block;margin-top:8px;text-decoration:none" target="_blank" href="https://wa.me/?text=${encodeURIComponent("En diciembre en PowerFit Cipolletti, si van de a dos a la clase de prueba (gratis) y se anotan las dos, cada una tiene 15% off en el primer mes 💙 Escribiles al WhatsApp 299 690-4735")}">Compartir por WhatsApp</a>` : "",
   `<b>💳 Ahorrá con la suscripción</b>
     <div style="margin-top:4px">Débito cada 2 meses: <b>15% off</b><br>Débito cada 3 meses: <b>20% off</b></div>
     <a class="btn sec sm" style="display:inline-block;margin-top:8px;text-decoration:none" target="_blank" href="${waLink(WHATSAPP, "Hola! Quiero pasarme a la suscripción con débito.")}">Quiero suscribirme</a>`,
