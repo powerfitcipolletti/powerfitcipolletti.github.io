@@ -185,6 +185,10 @@ footer a{color:var(--fg);text-decoration:none;font-weight:600}
 const FICHA_URL = "https://script.google.com/macros/s/AKfycbzZUqSOkPcbvpabvY3XV3XWYXL38chKQ3pyH_3dTtyO85sSnKfbtKn6mOTS-E0aXC6b/exec";
 const WHATSAPP = "5492996904735";               // 299 690-4735
 const LINK_PRUEBA = "./#prueba";                 // reserva de la clase de prueba (app de turnos)
+// Si viene del voucher de regalo (…/ficha.html?voucher=CODIGO), al terminar vuelve al voucher en vez de la clase de prueba
+const VOUCHER_COD = (new URLSearchParams(location.search).get("voucher") || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 9);
+const LINK_VOUCHER = VOUCHER_COD ? "./?v=" + encodeURIComponent(VOUCHER_COD) + "#voucher" : "";
+if (VOUCHER_COD) { document.querySelector("#hero .eyebrow").textContent = "Voucher de regalo"; }
 const FICHA_KEY = "pf_ficha";                    // para precargar los datos en la reserva
 const DEMO = !FICHA_URL || /[?&]demo\b/.test(location.search);
 
@@ -397,12 +401,13 @@ function renderResultado() {
   $("#ficha").innerHTML = d.apto ? `
     <div class="ico">⚡</div><h2>¡Listo, ${nombre}!</h2>
     <p class="muted">Tu ficha quedó firmada${DEMO ? " (demo)" : ""}. Te mandamos una copia en PDF a <b>${esc(d.mail)}</b>.</p>
-    <a class="btn" style="width:100%" href="${DEMO ? "#" : LINK_PRUEBA}" ${DEMO ? `data-a="demoPrueba"` : ""}>Reservar mi clase de prueba</a>
+    ${LINK_VOUCHER ? `<a class="btn" style="width:100%" href="${LINK_VOUCHER}">Seguir con mi voucher</a>`
+      : `<a class="btn" style="width:100%" href="${DEMO ? "#" : LINK_PRUEBA}" ${DEMO ? `data-a="demoPrueba"` : ""}>Reservar mi clase de prueba</a>`}
     <button type="button" class="link" data-a="verCopia">Ver mi copia</button>` : `
     <div class="ico">🩺</div><h2>Gracias, ${nombre}</h2>
     <p class="muted">Tu ficha quedó firmada${DEMO ? " (demo)" : ""} y te mandamos una copia a <b>${esc(d.mail)}</b>.</p>
-    <p>Por lo que nos contaste, antes de tu clase de prueba queremos hablar con vos para cuidarte bien. Te escribimos por WhatsApp, o si preferís escribinos vos.</p>
-    <a class="wa" style="width:100%" target="_blank" rel="noopener" href="${waLink(WHATSAPP, `Hola! Soy ${d.nombre}, completé la ficha y quiero coordinar la clase de prueba.`)}">Escribir por WhatsApp</a>
+    <p>Por lo que nos contaste, antes de ${VOUCHER_COD ? "empezar" : "tu clase de prueba"} queremos hablar con vos para cuidarte bien. Te escribimos por WhatsApp, o si preferís escribinos vos.</p>
+    <a class="wa" style="width:100%" target="_blank" rel="noopener" href="${waLink(WHATSAPP, VOUCHER_COD ? `Hola! Soy ${d.nombre}, tengo el voucher ${VOUCHER_COD} y completé la ficha.` : `Hola! Soy ${d.nombre}, completé la ficha y quiero coordinar la clase de prueba.`)}">Escribir por WhatsApp</a>
     <button type="button" class="link" data-a="verCopia">Ver mi copia</button>`;
 }
 
