@@ -245,6 +245,12 @@ const FIREBASE_CONFIG = {
 // Esta lista solo se usa en el modo demo.
 const ADMINS = ["powerfitcipolletti@gmail.com"];
 const WHATSAPP = "5492996904735"; // 299 690-4735
+// Voucher "Regalá la experiencia" (dic 2026): un código por alumno; quien lo recibe entra por …/?v=CODIGO#voucher
+const VOUCHER = {desc: 25, hasta: "2026-12-31", desdeHora: "16:00", alias: "powerfitcipo"};
+const VOUCHERS = {"PF25-A4BB":"Analía Capellino","PF25-36MG":"Débora Martínez","PF25-ESKB":"Gabriela Villalobos","PF25-3534":"Georgina Tramaglia",
+  "PF25-XQXG":"Guillermo Capponi","PF25-CNTW":"Ignacio Fernández","PF25-N2F8":"Lau Capellán","PF25-5FAW":"Lorena Hunicken","PF25-7RED":"Marcela Fernández",
+  "PF25-Y94D":"María Fernanda Azcona","PF25-NJHG":"Marina Soledad Herrera","PF25-ZPN5":"Mauricio Martos","PF25-T6QR":"Nadia Manzaneda","PF25-7J8N":"Pablo Zillee",
+  "PF25-GLQX":"Patricia Zúñiga","PF25-4PAA":"Perla Victoria Álvarez","PF25-TWWU":"Sofía Toschi","PF25-FCFQ":"Verónica Venturi"};
 // URL del Apps Script (cuenta powerfitcipolletti) que manda el mail de confirmación de la clase de prueba
 const CONFIRMACION_URL = "";
 const GIMNASIO = "PowerFit Cipolletti";
@@ -438,7 +444,7 @@ function demoBackend() {
     init(c) { cb = c; cb(null); },
     async login(kind) {
       me = kind === "admin" ? {email:"powerfitcipolletti@gmail.com", nombre:"PowerFit"}
-         : kind === "profe" ? {email:"juli.demo@gmail.com", nombre:"Juli"} : {email:"sofia.demo@gmail.com", nombre:"Sofía"};
+         : kind === "profe" ? {email:"juli.demo@gmail.com", nombre:"Juli"} : kind === "nueva" ? {email:"nueva.demo@gmail.com", nombre:""} : {email:"sofia.demo@gmail.com", nombre:"Sofía"};
       cb(me);
     },
     async logout() { me = null; cb(null); },
@@ -887,22 +893,23 @@ function header(sub) {
 // Tres apps, cada una con su link: alumnos (link principal), profes (#profes) y dueñas (#duenas).
 // Aparte, la clase de prueba (#prueba) para quien todavía no es alumno (se comparte desde la landing).
 const H = location.hash;
-const RUTA = (H === "#duenas" || H === "#panel") ? "duenas" : H === "#profes" ? "profes" : H === "#prueba" ? "prueba" : "alumnos";
+const RUTA = (H === "#duenas" || H === "#panel") ? "duenas" : H === "#profes" ? "profes" : H === "#prueba" ? "prueba" : H === "#voucher" ? "voucher" : "alumnos";
 const BASE_URL = location.origin + location.pathname;
-const LINKS = {alumnos: BASE_URL, profes: BASE_URL + "#profes", duenas: BASE_URL + "#duenas", prueba: BASE_URL + "#prueba",
+const LINKS = {alumnos: BASE_URL, profes: BASE_URL + "#profes", duenas: BASE_URL + "#duenas", prueba: BASE_URL + "#prueba", voucher: BASE_URL + "#voucher",
   fichaPrueba: BASE_URL.replace(/[^/]*$/, "") + "ficha.html", consentimiento: BASE_URL.replace(/[^/]*$/, "") + "ficha-alumnas.html"};
 // Todos los links para copiar o abrir (pestaña Links y Ajustes)
 const LINKS_LISTA = [["consentimiento","Ficha y consentimiento para alumnas (sin clase de prueba)"],["fichaPrueba","Clase de prueba: ficha + reserva (para la landing y redes)"],
-  ["prueba","Clase de prueba: solo reserva (para quien ya llenó la ficha)"],["alumnos","App de alumnos (reservar, cambiar y cancelar turnos)"],
+  ["prueba","Clase de prueba: solo reserva (para quien ya llenó la ficha)"],["voucher","Voucher de regalo: código, ficha, pago y alta (diciembre)"],["alumnos","App de alumnos (reservar, cambiar y cancelar turnos)"],
   ["profes","App de profes (agenda, asistencia y efectivo)"],["duenas","App de dueñas (esta)"]];
 const linksHTML = () => LINKS_LISTA.map(([k, l]) => `<label>${l}</label>
   <div class="row"><input readonly value="${esc(LINKS[k])}" class="grow" style="width:auto;font-size:13px"><button class="btn sec sm" data-a="copiar" data-k="${k}">Copiar</button><a class="btn sec sm" style="text-decoration:none" target="_blank" rel="noopener" href="${esc(LINKS[k])}">Abrir</a></div>`).join("");
 const vLinks = () => `<div class="card"><b>Links</b><p class="sub">Tocá Copiar para pegarlo en WhatsApp o Instagram, o Abrir para verlo.</p>${linksHTML()}</div>`;
-const APP_NOMBRE = {alumnos: "Alumnos", profes: "Profes", duenas: "Dueñas", prueba: "Clase de prueba"}[RUTA];
+const APP_NOMBRE = {alumnos: "Alumnos", profes: "Profes", duenas: "Dueñas", prueba: "Clase de prueba", voucher: "Voucher de regalo"}[RUTA];
 document.title = `PowerFit Cipolletti · ${APP_NOMBRE}`;
 
 /* ============================ LOGIN ============================ */
 function renderLogin() {
+  if (RUTA === "voucher") return renderVoucher();
   const inApp = esNavInterno();
   const textos = {
     alumnos: "Reservá, cambiá o cancelá tus turnos",
@@ -1101,11 +1108,110 @@ function arrancarPrueba() {
   });
 }
 
+
+/* ============================ VOUCHER DE REGALO (link aparte: …/?v=CODIGO#voucher) ============================ */
+// Quien recibe el voucher: pone el código, completa la ficha, crea su cuenta, transfiere, sube el comprobante
+// y, cuando las dueñas lo aprueban, queda dada de alta (solo turnos de la tarde) y reserva desde la app de alumnos.
+const VKEY = "pf_voucher";
+const vNorm = s => { s = String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); if (s.startsWith("PF25")) s = s.slice(4); return s ? "PF25-" + s.slice(0, 4) : ""; };
+function vGuardado() {
+  const q = vNorm(new URLSearchParams(location.search).get("v"));
+  if (q && VOUCHERS[q]) { try { localStorage.setItem(VKEY, q); } catch (e) {} return q; }
+  try { const x = localStorage.getItem(VKEY); return VOUCHERS[x] ? x : ""; } catch (e) { return ""; }
+}
+const vVencido = () => hoy() > VOUCHER.hasta;
+const vPrecio = p => Math.round(p.precio * (1 - VOUCHER.desc / 100) / 100) * 100;
+function vFichaHecha() { try { const f = JSON.parse(localStorage.getItem("pf_ficha")); return f && f.mail ? f : null; } catch (e) { return null; } }
+function vCabecera(cod) {
+  return `<div class="card center" style="border:2px solid var(--accent);margin-top:18px">
+    <div style="font-size:40px">🎁</div><h2 style="transform:none;margin:4px 0">Voucher de regalo</h2>
+    ${cod ? `<p class="muted" style="margin:2px 0">De parte de</p><p style="font-size:22px;font-weight:700;margin:0">${esc(VOUCHERS[cod])}</p>` : ""}
+    <p style="font-size:30px;font-weight:800;margin:10px 0 0">${VOUCHER.desc}% OFF</p><p class="sub" style="margin:0">en tu primer plan</p></div>`;
+}
+const vCondiciones = () => `<div class="card small muted"><b style="color:var(--text)">Condiciones</b><br>
+  Válido solo durante diciembre de 2026 y únicamente para turnos de la tarde (desde las ${VOUCHER.desdeHora} hs). Solo para personas que nunca tuvieron un plan en PowerFit.
+  Descuento en planes mensuales; no aplica a suscripciones. No acumulable con otras promociones ni descuentos. Un uso por código.</div>`;
+const vPaso = (n, titulo, cuerpo, estado) => `<div class="card" style="${estado === "hecho" ? "opacity:.7" : estado === "bloq" ? "opacity:.45" : ""}">
+  <div class="row" style="gap:10px;align-items:flex-start"><span class="badge ${estado === "hecho" ? "ok" : "prueba"}" style="flex:none">${estado === "hecho" ? "✓" : n}</span>
+  <div style="flex:1"><b>${titulo}</b>${cuerpo ? `<div style="margin-top:8px">${cuerpo}</div>` : ""}</div></div></div>`;
+// Sin sesión: código → ficha → cuenta
+function renderVoucher() {
+  if (!state.mailModo) state.mailModo = "crear"; // quien llega con el voucher casi siempre es su primera vez
+  const cod = vGuardado(), ficha = vFichaHecha();
+  const fichaURL = LINKS.fichaPrueba + "?voucher=" + encodeURIComponent(cod);
+  $app.innerHTML = `${demoBar()}<div class="wrap" style="padding-top:22px"><div class="center">${LOGO}</div>
+    ${vCabecera(cod)}
+    ${vVencido() ? `<div class="card center"><p>Este voucher era válido hasta el ${fmtFecha(VOUCHER.hasta)}.</p>${ayudaWA("Hola! Tengo un voucher de regalo de PowerFit y quiero saber las promos vigentes.")}</div>` : `
+    ${vPaso(1, "Tu código", cod ? `<div class="row between"><span style="font-size:20px;font-weight:800;letter-spacing:.06em">${esc(cod)}</span><button class="link" data-a="vOtro">Cambiar</button></div>` : `
+      <div class="row"><input id="vCod" placeholder="PF25-XXXX" maxlength="9" autocapitalize="characters" class="grow" style="width:auto;text-transform:uppercase;letter-spacing:.06em;font-weight:700">
+      <button class="btn" data-a="vCodigo">Activar</button></div><p class="small muted" style="margin-top:6px">Está en el voucher, abajo a la derecha.</p>`, cod ? "hecho" : "")}
+    ${vPaso(2, "Completá tu ficha médica y consentimiento", cod ? `<p class="sub" style="margin:0 0 10px">Te lleva unos 5 minutos. Usá el mismo mail con el que vas a crear tu cuenta.</p>
+      ${ficha ? `<p class="small" style="margin:0 0 8px">✅ Ya la completaste con <b>${esc(ficha.mail)}</b>.</p>` : ""}
+      <a class="btn ${ficha ? "sec" : ""}" style="display:inline-block;text-decoration:none" href="${esc(fichaURL)}">${ficha ? "Completarla de nuevo" : "Completar mi ficha"}</a>
+      ${ficha ? "" : `<p class="small" style="margin-top:8px"><button class="link" data-a="vFichaOk">Ya la completé desde otro celular</button></p>`}` : "", !cod ? "bloq" : ficha ? "hecho" : "")}
+    ${vPaso(3, "Creá tu cuenta", cod && ficha ? `<p class="sub" style="margin:0 0 6px">Con esta cuenta subís el comprobante y después reservás tus turnos.</p>
+      ${state.B.demo ? `<button class="btn" style="width:100%" data-a="demoLogin" data-k="nueva">Crear mi cuenta (demo)</button>` : `<button class="gbtn" data-a="login" style="width:100%">Ingresar con Google</button>${formMail()}`}` : "", cod && ficha ? "" : "bloq")}
+    ${vPaso(4, "Transferí y subí el comprobante", "", "bloq")}
+    ${vCondiciones()}`}
+    ${ayudaWA("Hola! Tengo un voucher de regalo de PowerFit y una consulta.")}</div>`;
+}
+// Con sesión: elegir plan, transferir, subir comprobante; si ya está aprobado, a la app
+async function entrarVoucher(u) {
+  const cod = vGuardado();
+  if (!cod) return renderVoucherPaso4(u, "", null);
+  const al = await state.B.getAlumno(u.email).catch(() => null);
+  if (al && al.voucher === cod) return renderSinAcceso(`¡Tu voucher ya está activo! 🎉 Reservá tus turnos de la tarde desde la app.`, "Ir a reservar", LINKS.alumnos);
+  if (al) return renderSinAcceso(`La cuenta <b>${esc(u.email)}</b> ya está registrada en PowerFit, y el voucher es para personas que nunca tuvieron un plan. Si te lo regalaron a vos, escribinos.`, "Ir a mis turnos", LINKS.alumnos);
+  state.comps = await state.B.misComprobantes().catch(() => []);
+  const c = state.comps.filter(x => x.voucher).sort((a, b) => (b.subido || 0) - (a.subido || 0))[0];
+  renderVoucherPaso4(u, cod, c);
+}
+function renderVoucherPaso4(u, cod, c) {
+  if (!cod) { $app.innerHTML = `${header(u.email)}<div class="wrap">${vCabecera("")}<div class="card"><b>Ingresá tu código</b>
+      <div class="row" style="margin-top:8px"><input id="vCod" placeholder="PF25-XXXX" maxlength="9" class="grow" style="width:auto;text-transform:uppercase"><button class="btn" data-a="vCodigo">Activar</button></div></div></div>`; return; }
+  if (vVencido() && !c) { $app.innerHTML = `${header(u.email)}<div class="wrap">${vCabecera(cod)}<div class="card center"><p>Este voucher era válido hasta el ${fmtFecha(VOUCHER.hasta)}.</p></div></div>`; return; }
+  const plan = state.vPlan = state.vPlan || c?.plan || "2x", P = PLANES.find(p => p.id === plan) || PLANES[0];
+  const estado = !c ? "" : c.estado === "pendiente" ? `<div class="note acc">🧾 Recibimos tu comprobante. Lo revisamos y te avisamos por mail a <b>${esc(u.email)}</b> cuando ya puedas reservar.</div>`
+    : c.estado === "aprobado" ? `<div class="note">✅ ¡Pago aprobado! <a class="btn sm" style="text-decoration:none;margin-left:6px" href="${LINKS.alumnos}">Ir a reservar</a></div>`
+    : `<div class="note">No pudimos validar tu comprobante${c.motivo ? ": " + esc(c.motivo) : ""}. Podés subirlo de nuevo o escribirnos.</div>`;
+  const mostrarPago = !c || c.estado === "rechazado";
+  $app.innerHTML = `${header(u.email)}<div class="wrap">${vCabecera(cod)}
+    ${vPaso(1, "Tu código: " + esc(cod), "", "hecho")}${vPaso(2, "Ficha médica y consentimiento", "", "hecho")}${vPaso(3, "Cuenta creada", `<span class="small muted">${esc(u.email)}</span>`, "hecho")}
+    ${vPaso(4, "Transferí y subí el comprobante", estado + (mostrarPago ? `
+      <label>Elegí tu plan</label>
+      <div style="display:grid;gap:8px">${PLANES.map(p => `<button class="btn ${p.id === plan ? "" : "sec"}" data-a="vPlan" data-p="${p.id}" style="display:flex;justify-content:space-between;align-items:center;text-align:left">
+        <span>${esc(p.nombre)}<br><small style="opacity:.75">${p.cupoMes} turnos en 30 días</small></span>
+        <span style="text-align:right"><s style="opacity:.6;font-size:13px">${plata(p.precio)}</s><br><b>${plata(vPrecio(p))}</b></span></button>`).join("")}</div>
+      <div class="card" style="margin:12px 0 0;background:var(--bg)"><div class="sub">Transferí <b style="color:var(--text);font-size:18px">${plata(vPrecio(P))}</b> al alias</div>
+        <div class="row between" style="margin-top:6px"><b style="font-size:22px;letter-spacing:.04em">${VOUCHER.alias}</b><button class="btn sec sm" data-a="vAlias">Copiar</button></div></div>
+      <label>Tu nombre y apellido</label><input id="vNom" value="${esc(c?.nombre || vFichaHecha()?.nombre || u.nombre || "")}">
+      <label>Tu WhatsApp</label><input id="vTel" inputmode="tel" value="${esc(c?.telefono || vFichaHecha()?.telefono || "")}">
+      <label>Comprobante (foto o PDF)</label><input type="file" id="vFile" accept="image/*,application/pdf">
+      <button class="btn" style="width:100%;margin-top:12px" data-a="vSubir">Enviar comprobante</button>
+      <p class="small muted" style="margin-top:8px">Lo revisamos y te avisamos por mail. Después reservás tus turnos de la tarde desde la app.</p>` : ""), c?.estado === "aprobado" ? "hecho" : "")}
+    ${vCondiciones()}
+    ${ayudaWA(`Hola! Tengo el voucher ${cod} y una consulta (${u.email}).`)}</div>`;
+}
+async function vSubir() {
+  const u = state.user, cod = vGuardado(), P = PLANES.find(p => p.id === (state.vPlan || "2x")) || PLANES[0];
+  const file = document.getElementById("vFile")?.files[0], nombre = (document.getElementById("vNom")?.value || "").trim(), telefono = (document.getElementById("vTel")?.value || "").replace(/[^\d+]/g, "");
+  if (nombre.length < 3) return toast("Escribí tu nombre y apellido");
+  if (telefono.length < 8) return toast("Escribí tu WhatsApp");
+  if (!file) return toast("Elegí la foto o el PDF del comprobante");
+  let img; try { img = await archivoADataURL(file); } catch (e) { return toast(e.message); }
+  const c = {img, tipo: /pdf/i.test(file.type) ? "pdf" : "img", monto: vPrecio(P), nota: `Voucher ${cod} · ${P.nombre} con ${VOUCHER.desc}% off`, nombre, telefono,
+    voucher: cod, plan: P.id, fecha: hoy(), subido: Date.now()};
+  if (await run(() => state.B.subirComprobante(c), "¡Listo! Lo revisamos y te avisamos por mail")) entrarVoucher(u);
+}
+
 /* ============================ VISTA ALUMNO ============================ */
 // Alumnas marcadas "sin restricciones" (dueños/staff): reservan, cambian y cancelan en cualquier momento, hasta que termina la clase
 const libreAl = al => !!al?.sinRestricciones;
+// Quien entró con el voucher reserva solo turnos de la tarde mientras dura ese plan
+const soloTarde = (al, f, h) => !!al?.soloTarde && (!al.soloTardeHasta || f <= al.soloTardeHasta) && h < (al.desdeHora || VOUCHER.desdeHora);
 function validarReserva(al, mis, f, h, excluirId) {
   if (!al) return "No estás dado de alta";
+  if (soloTarde(al, f, h)) return `Con el voucher reservás turnos de la tarde (desde las ${al.desdeHora || VOUCHER.desdeHora} hs)`;
   if (libreAl(al)) return inicioMs(f, h) + (Number(state.cfg.duracion) || 20) * 60e3 <= Date.now() ? "Ese horario ya pasó" : null;
   if (!al.activo) return "Tu cuenta está pausada. Escribinos por WhatsApp.";
   if (al.vence && f > al.vence) return `Tu plan vence el ${fmtFecha(al.vence)}. Escribinos para renovarlo.`;
@@ -1169,7 +1275,7 @@ function pintarAlumno() {
     ${cartelAnuncios()}
     ${fraseDelDia()}
     <div class="card"><div class="row between"><div><b>Hola, ${esc((al.nombre || state.user.nombre || "").split(" ")[0])}</b>
-      <div class="sub">Plan ${esc(planNombre(al.plan).toLowerCase())}</div>
+      <div class="sub">Plan ${esc(planNombre(al.plan).toLowerCase())}${al.soloTarde && (!al.soloTardeHasta || hoy() <= al.soloTardeHasta) ? ` · 🎁 voucher: turnos de la tarde` : ""}</div>
       <div class="sub">${cupo ? `Te quedan <b style="color:var(--text)">${Math.max(0, cupo - usadasC)}</b> de ${cupo} turnos hasta el ${fmtDM(cicHoy.hasta)}` : ""}</div></div>${venceBadge}</div></div>
 
     ${cardComprobante()}
@@ -1294,12 +1400,18 @@ function compPendientes() {
   if (!p.length) return "";
   return `<div class="note acc"><b>🧾 Comprobantes para revisar (${p.length})</b>
     ${p.map(c => { const a = alumnoDe(c.email);
-      return `<div class="card" style="margin:8px 0"><div class="row between"><div><b>${esc(a?.nombre || c.nombre || c.email)}</b>
+      return `<div class="card" style="margin:8px 0">${c.voucher ? infoVoucher(c) : ""}<div class="row between"><div><b>${esc(a?.nombre || c.nombre || c.email)}</b>
           <div class="sub">Subido el ${fmtDM(c.fecha)}${c.monto ? " · " + plata(c.monto) : ""}${a ? " · " + esc(planNombre(a.plan)) + (a.vence ? " · vence " + fmtFecha(a.vence) : "") : ""}</div>
           ${c.nota ? `<div class="small">${esc(c.nota)}</div>` : ""}</div>
         <button class="btn sec sm" data-a="compVer" data-id="${esc(c.id)}">Ver</button></div>
         <div class="row" style="margin-top:8px"><button class="btn sm" data-a="compOk" data-id="${esc(c.id)}">Aprobar y renovar</button>
         <button class="btn bad sm" data-a="compNo" data-id="${esc(c.id)}">Rechazar</button></div></div>`; }).join("")}</div>`;
+}
+// Datos del voucher en el comprobante: de quién es el código, si existe y si ya lo usó otra persona
+function infoVoucher(c) {
+  const de = VOUCHERS[c.voucher], usado = (state.alumnos || []).find(x => x.voucher === c.voucher && x.email !== c.email);
+  return `<div class="small" style="margin-bottom:6px">🎁 <b>Voucher ${esc(c.voucher)}</b>${de ? " · de parte de " + esc(de) : ""} · plan ${esc(planNombre(c.plan).toLowerCase())} con ${VOUCHER.desc}% off${c.email ? " · " + esc(c.email) : ""}${c.telefono ? " · " + esc(c.telefono) : ""}
+    ${!de ? `<div style="color:var(--bad)">⚠️ Este código no es de ningún voucher.</div>` : ""}${usado ? `<div style="color:var(--bad)">⚠️ Este código ya lo usó ${esc(usado.nombre || usado.email)}.</div>` : ""}</div>`;
 }
 async function verComprobante(id) {
   const c = (state.comps || []).find(x => x.id === id); if (!c) return;
@@ -1309,16 +1421,21 @@ async function verComprobante(id) {
       : `<img src="${url}" alt="Comprobante" style="width:100%;border-radius:10px;background:#fff">`});
 }
 async function aprobarComprobante(id) {
-  const c = (state.comps || []).find(x => x.id === id), a = c && alumnoDe(c.email);
+  const c = (state.comps || []).find(x => x.id === id);
+  // Voucher: quien lo recibe todavía no es alumna; al aprobar se le da el alta con el plan que eligió (solo turnos de la tarde)
+  const nuevaV = c && c.voucher && !alumnoDe(c.email);
+  const a = c && (alumnoDe(c.email) || (nuevaV ? {email: c.email, nombre: c.nombre || "", telefono: c.telefono || "", plan: PLANES.some(p => p.id === c.plan) ? c.plan : "1x", pago: "otro",
+    voucher: c.voucher, soloTarde: true, desdeHora: VOUCHER.desdeHora, alta: hoy(), notas: "Entró con el voucher " + c.voucher + (VOUCHERS[c.voucher] ? " (de parte de " + VOUCHERS[c.voucher] + ")" : "")} : null));
   if (!a) return toast("No encuentro la alumna de este comprobante en Alumnos");
   const h = hoy(), meses0 = PAGOS.find(x => x.id === a.pago)?.meses || 1;
   // el plan arranca el día que pagó (fecha del comprobante), no desde el vencimiento anterior
   let ini0 = c.fecha && c.fecha <= h ? c.fecha : h;
   // Si paga antes de que le venza el plan (o el mismo día), los días que le quedan son del plan anterior:
   // el nuevo arranca al día siguiente del vencimiento, así los dos planes no se solapan
-  const pagoAlVencer = a.vence && ini0 <= a.vence && (!a.inicio || ini0 >= a.inicio);
+  const pagoAlVencer = !nuevaV && a.vence && ini0 <= a.vence && (!a.inicio || ini0 >= a.inicio);
   if (pagoAlVencer) ini0 = addDays(a.vence, 1);
-  const box = await modal({title: "Aprobar y renovar", ok: "Aprobar", html: `<p><b>${esc(a.nombre || a.email)}</b>${c.monto ? " · pagó " + plata(c.monto) : ""}</p>
+  const box = await modal({title: nuevaV ? "Aprobar y dar de alta" : "Aprobar y renovar", ok: "Aprobar", html: `<p><b>${esc(a.nombre || a.email)}</b>${c.monto ? " · pagó " + plata(c.monto) : ""}</p>
+    ${nuevaV ? `<div class="note acc" style="margin:8px 0">🎁 Entra con el voucher ${esc(c.voucher)}: se le da el alta en el plan <b>${esc(planNombre(a.plan).toLowerCase())}</b> y durante este plan reserva solo turnos de la tarde (desde las ${VOUCHER.desdeHora} hs). Si corresponde, ${VOUCHER.desc}% off: ${plata((PLANES.find(p => p.id === a.plan)?.precio || 0) * (1 - VOUCHER.desc / 100))}.</div>` : ""}
     <div class="grid2"><div><label>Nuevo inicio</label><input type="date" name="i" value="${ini0}"></div>
     <div><label>Meses que paga</label><select name="m">${[1, 2, 3].map(n => `<option value="${n}" ${n === meses0 ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
     <p class="sub" style="margin-top:10px">Vence: <b id="cVence"></b></p>
@@ -1331,16 +1448,17 @@ async function aprobarComprobante(id) {
   const inicio = box.querySelector("[name=i]").value, vence = addMonths(inicio, Number(box.querySelector("[name=m]").value)), avisar = box.querySelector("[name=av]").checked;
   if (!inicio) return toast("Elegí la fecha de inicio");
   if (await run(async () => {
-    await state.B.saveAlumno({...a, inicio, vence, activo: true});
+    await state.B.saveAlumno({...a, inicio, vence, activo: true, ...(nuevaV ? {soloTardeHasta: vence} : {})});
     // avisoAlumna: true para que el programa de avisos no mande un segundo mail (el aviso lo manda la difusión de abajo, si se marcó)
     await state.B.resolverComprobante(id, {estado: "aprobado", inicio, vence, revisado: h, avisoAlumna: true});
     if (c.monto > 0) await finAuto("comp_" + id, {tipo: "ingreso", fecha: h, nombre: a.nombre || a.email, alumnoEmail: a.email, dni: "", medio: "Transferencia", monto: Number(c.monto),
       notas: "Comprobante aprobado" + (c.nota ? " · " + c.nota : ""), origen: "app"});
     // mail automático: lo manda el programa de avisos desde el Gmail del gimnasio (igual que los mails masivos)
     if (avisar) await state.B.crearDifusion({asunto: "Tu pago fue aprobado ✅", boton: true, para: "pago", fecha: h, ts: Date.now(),
-      cuerpo: `¡Hola {nombre}!\n\nRecibimos tu pago y ya renovamos tu plan: queda vigente hasta el ${fmtFecha(vence)}.\n\nYa podés reservar tus turnos desde la app.\n\n¡Gracias por entrenar en PowerFit!`,
+      cuerpo: nuevaV ? `¡Hola {nombre}!\n\nRecibimos tu pago y ya activamos tu plan con el voucher de regalo: queda vigente hasta el ${fmtFecha(vence)}.\n\nYa podés reservar tus turnos de la tarde (desde las ${VOUCHER.desdeHora} hs) desde la app: ${LINKS.alumnos}\nEntrá con el mismo mail con el que subiste el comprobante.\n\n¡Te damos la bienvenida a PowerFit!`
+        : `¡Hola {nombre}!\n\nRecibimos tu pago y ya renovamos tu plan: queda vigente hasta el ${fmtFecha(vence)}.\n\nYa podés reservar tus turnos desde la app.\n\n¡Gracias por entrenar en PowerFit!`,
       destinatarios: [a.email + "|" + (a.nombre || "").split(" ")[0]]});
-  }, "Aprobado: plan renovado hasta el " + fmtFecha(vence) + (avisar ? ". Le llega el mail en unos minutos" : ""))) { await cargarAdmin(); renderAdmin(); }
+  }, (nuevaV ? "Aprobado: alta con el voucher hasta el " : "Aprobado: plan renovado hasta el ") + fmtFecha(vence) + (avisar ? ". Le llega el mail en unos minutos" : ""))) { await cargarAdmin(); renderAdmin(); }
 }
 async function rechazarComprobante(id) {
   const box = await modal({title: "Rechazar comprobante", ok: "Rechazar", danger: true,
@@ -1363,7 +1481,7 @@ function semanaAlumna(al, camb) {
       ${motivo ? `<div class="small" style="color:var(--warn);margin-top:4px">${esc(motivo)}</div>` : ""}
       ${slots.map(h => {
         const sid = slotId(d, h), n = state.turnos[sid] || 0, libres = capDia(cfg, d, h) - n;
-        const mine = state.mis.some(r => r.slot === sid), past = inicioMs(d, h) + (libreAl(al) ? (Number(cfg.duracion) || 20) * 60e3 : 0) <= ahora, blk = bloqueo(d, h);
+        const mine = state.mis.some(r => r.slot === sid), past = inicioMs(d, h) + (libreAl(al) ? (Number(cfg.duracion) || 20) * 60e3 : 0) <= ahora, blk = bloqueo(d, h) || soloTarde(al, d, h);
         const cls = mine ? "mine" : past ? "past" : blk ? "blk" : libres <= 0 ? "full" : "";
         const txt = mine ? "Tu turno" : past ? "—" : blk ? "No disp." : libres <= 0 ? "Completo" : `${libres} lugar${libres === 1 ? "" : "es"}`;
         return `<button class="slot ${cls}" data-a="slot" data-f="${d}" data-h="${h}" ${(past || blk || (libres <= 0 && !mine) || (motivo && !mine)) ? "disabled" : ""}><b>${h}</b><small>${txt}</small></button>`;
@@ -2816,6 +2934,14 @@ document.addEventListener("click", async e => {
       await run(() => B.recuperar(email), "Te mandamos un mail para crear una contraseña nueva (mirá también en spam)"); break; }
     case "verifListo": { const u = await B.recargar(); if (u.verificado) alEntrar(u); else toast("Todavía no figura confirmado. Tocá el link del mail y volvé a probar."); break; }
     case "verifReenviar": await run(() => B.reenviarVerif(), "Te lo mandamos de nuevo (mirá también en spam)"); break;
+    case "vCodigo": { const c = vNorm(document.getElementById("vCod")?.value);
+      if (!VOUCHERS[c]) { toast("Ese código no existe. Revisalo: son 4 letras o números después de PF25-"); break; }
+      try { localStorage.setItem(VKEY, c); } catch (err) {} state.user ? entrarVoucher(state.user) : renderVoucher(); break; }
+    case "vOtro": try { localStorage.removeItem(VKEY); } catch (err) {} history.replaceState(null, "", location.pathname + "#voucher"); renderVoucher(); break;
+    case "vPlan": state.vPlan = el.dataset.p; { const c = (state.comps || []).filter(x => x.voucher).sort((a, b) => (b.subido || 0) - (a.subido || 0))[0]; renderVoucherPaso4(state.user, vGuardado(), c); } break;
+    case "vAlias": try { await navigator.clipboard.writeText(VOUCHER.alias); toast("Alias copiado"); } catch (err) { toast("Copialo a mano: " + VOUCHER.alias); } break;
+    case "vSubir": vSubir(); break;
+    case "vFichaOk": try { localStorage.setItem("pf_ficha", JSON.stringify({mail: "otro celular", t: Date.now()})); } catch (err) {} renderVoucher(); break;
     case "demoLogin": B.login(el.dataset.k); break;
     case "demoReset": if (await modal({title: "¿Reiniciar la demo?", html: "<p>Se vuelven a cargar los datos de ejemplo.</p>", ok: "Reiniciar"})) { await B.reset(); location.reload(); } break;
     case "verContrato": verContrato(el.dataset.e); break;
@@ -3046,6 +3172,7 @@ async function alEntrar(u) {
     state.rol = state.admin ? "admin" : state.profe ? "profe" : "alumno";
     const nuevoCfg = state.cfg._nuevo; delete state.cfg._nuevo;
     if (state.admin && nuevoCfg) await state.B.saveConfig(state.cfg); // primera vez: guarda la configuración inicial
+    if (RUTA === "voucher") return entrarVoucher(u);
     if (RUTA === "duenas") {
       if (state.rol === "profe") return renderSinAcceso(`Esta es la app de dueñas. Las profes tienen su propia app.`, "Ir a la app de profes", LINKS.profes);
       if (state.rol !== "admin") return renderSinAcceso(`La cuenta <b>${esc(u.email)}</b> no tiene acceso a esta app.`, "Ir a mis turnos", LINKS.alumnos);
