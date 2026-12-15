@@ -2421,7 +2421,8 @@ async function turnosAlumna(email) {
   const prox = rs.filter(r => r.inicio >= ahora).sort((x, y) => x.inicio - y.inicio);
   const pas = rs.filter(r => r.inicio < ahora).sort((x, y) => y.inicio - x.inicio);
   const fila = (r, pasado) => {
-    const est = !pasado ? "" : r.asistencia === true ? `<span class="badge ok">Presente</span>` : r.asistencia === false ? `<span class="badge bad">Ausente</span>` : `<span class="badge">Sin marcar</span>`;
+    // En los próximos, una ✕ para borrar ese turno (pide confirmación y libera el lugar)
+    const est = !pasado ? `<button type="button" class="btn bad" data-borrar="${esc(r.id)}" title="Borrar turno" aria-label="Borrar turno" style="padding:2px 10px;min-height:0;line-height:1.4">✕</button>` : r.asistencia === true ? `<span class="badge ok">Presente</span>` : r.asistencia === false ? `<span class="badge bad">Ausente</span>` : `<span class="badge">Sin marcar</span>`;
     return `<div class="row between" style="padding:7px 0;border-bottom:1px solid var(--line)">
       <span>${nro[r.id] ? `<b>${nro[r.id]}</b> · ` : ""}${esc(fmtCorto(r.fecha))} · ${esc(r.hora)} hs${r.pago ? ` <span class="badge ok">💵 ${plata(r.pago.monto)}</span>` : ""}</span>${est}</div>`;
   };
@@ -2433,7 +2434,15 @@ async function turnosAlumna(email) {
     ${prox.length ? prox.map(r => fila(r, false)).join("") : `<p class="small muted">No tiene turnos agendados.</p>`}
     <h4 style="margin:18px 0 4px">Anteriores (${pas.length})</h4>
     ${pas.length ? `<p class="small muted" style="margin:0 0 4px">Presente ${vino} · ausente ${falto}</p>` + pas.map(r => fila(r, true)).join("") : `<p class="small muted">Todavía no tiene turnos pasados.</p>`}`;
-  modal({title: "Turnos de " + (a?.nombre || email), html, ok: "", cancel: "Cerrar"});
+  modal({title: "Turnos de " + (a?.nombre || email), html, ok: "", cancel: "Cerrar", onOpen: box => {
+    box.querySelectorAll("[data-borrar]").forEach(b => b.onclick = async ev => {
+      ev.stopPropagation();
+      const r = prox.find(x => x.id === b.dataset.borrar); if (!r) return;
+      const si = await modal({title: "¿Borrar este turno?", html: `<p>${esc(a?.nombre || email)} · ${esc(fmtCorto(r.fecha))} · ${esc(r.hora)} hs</p><p class="small muted" style="margin-top:8px">El lugar queda libre y el turno vuelve a su cupo del ciclo.</p>`, ok: "Borrar", danger: true});
+      if (si && await run(() => state.B.cancelar(r), "Turno borrado")) { await cargarAdmin(); renderAdmin(); }
+      turnosAlumna(email); // vuelve a la lista de turnos de la alumna, ya actualizada
+    });
+  }});
 }
 // Débitos de Mercado Pago que todavía no se sabe de qué alumna son: se asocian una sola vez
 function mpPendientes() {
