@@ -246,7 +246,7 @@ const FIREBASE_CONFIG = {
 const ADMINS = ["powerfitcipolletti@gmail.com"];
 const WHATSAPP = "5492996904735"; // 299 690-4735
 // Voucher "Regalá la experiencia" (dic 2026): un código por alumno; quien lo recibe entra por …/?v=CODIGO#voucher
-const VOUCHER = {desc: 25, hasta: "2026-12-31", desdeHora: "16:00", alias: "powerfitcipo"};
+const VOUCHER = {desc: 25, hasta: "2027-01-31", desdeHora: "16:00", alias: "powerfitcipo"};
 const VOUCHERS = {"PF25-A4BB":"Analía Capellino","PF25-36MG":"Débora Martínez","PF25-ESKB":"Gabriela Villalobos","PF25-3534":"Georgina Tramaglia",
   "PF25-XQXG":"Guillermo Capponi","PF25-CNTW":"Ignacio Fernández","PF25-N2F8":"Lau Capellán","PF25-5FAW":"Lorena Hunicken","PF25-7RED":"Marcela Fernández",
   "PF25-Y94D":"María Fernanda Azcona","PF25-NJHG":"Marina Soledad Herrera","PF25-ZPN5":"Mauricio Martos","PF25-T6QR":"Nadia Manzaneda","PF25-7J8N":"Pablo Zillee",
@@ -899,7 +899,7 @@ const LINKS = {alumnos: BASE_URL, profes: BASE_URL + "#profes", duenas: BASE_URL
   fichaPrueba: BASE_URL.replace(/[^/]*$/, "") + "ficha.html", consentimiento: BASE_URL.replace(/[^/]*$/, "") + "ficha-alumnas.html"};
 // Todos los links para copiar o abrir (pestaña Links y Ajustes)
 const LINKS_LISTA = [["consentimiento","Ficha y consentimiento para alumnas (sin clase de prueba)"],["fichaPrueba","Clase de prueba: ficha + reserva (para la landing y redes)"],
-  ["prueba","Clase de prueba: solo reserva (para quien ya llenó la ficha)"],["voucher","Voucher de regalo: código, ficha, pago y alta (diciembre)"],["alumnos","App de alumnos (reservar, cambiar y cancelar turnos)"],
+  ["prueba","Clase de prueba: solo reserva (para quien ya llenó la ficha)"],["voucher","Voucher de regalo: código, ficha, pago y alta (diciembre y enero)"],["alumnos","App de alumnos (reservar, cambiar y cancelar turnos)"],
   ["profes","App de profes (agenda, asistencia y efectivo)"],["duenas","App de dueñas (esta)"]];
 const linksHTML = () => LINKS_LISTA.map(([k, l]) => `<label>${l}</label>
   <div class="row"><input readonly value="${esc(LINKS[k])}" class="grow" style="width:auto;font-size:13px"><button class="btn sec sm" data-a="copiar" data-k="${k}">Copiar</button><a class="btn sec sm" style="text-decoration:none" target="_blank" rel="noopener" href="${esc(LINKS[k])}">Abrir</a></div>`).join("");
@@ -1129,7 +1129,7 @@ function vCabecera(cod) {
     <p style="font-size:30px;font-weight:800;margin:10px 0 0">${VOUCHER.desc}% OFF</p><p class="sub" style="margin:0">en tu primer plan</p></div>`;
 }
 const vCondiciones = () => `<div class="card small muted"><b style="color:var(--text)">Condiciones</b><br>
-  Válido solo durante diciembre de 2026 y únicamente para turnos de la tarde (desde las ${VOUCHER.desdeHora} hs). Solo para personas que nunca tuvieron un plan en PowerFit.
+  Válido durante diciembre de 2026 y enero de 2027, únicamente para turnos de la tarde (desde las ${VOUCHER.desdeHora} hs). Solo para personas que nunca tuvieron un plan en PowerFit.
   Descuento en planes mensuales; no aplica a suscripciones. No acumulable con otras promociones ni descuentos. Un uso por código.</div>`;
 const vPaso = (n, titulo, cuerpo, estado) => `<div class="card" style="${estado === "hecho" ? "opacity:.7" : estado === "bloq" ? "opacity:.45" : ""}">
   <div class="row" style="gap:10px;align-items:flex-start"><span class="badge ${estado === "hecho" ? "ok" : "prueba"}" style="flex:none">${estado === "hecho" ? "✓" : n}</span>
