@@ -220,6 +220,13 @@
   .muted{color:var(--muted)}
   .small{font-size:13px}
   .empty{color:var(--muted);text-align:center;padding:18px 0}
+  .promo-prueba{position:relative;overflow:hidden;text-align:center;border-radius:var(--radius);padding:16px 18px 15px;margin:14px 0 12px;background:linear-gradient(135deg,#0b2a6b 0%,#1565FF 62%,#2B7BFF 100%);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 26px rgba(21,101,255,.28)}
+  .promo-prueba img.bolt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(8deg);height:160%;width:auto;opacity:.22;pointer-events:none}
+  .promo-prueba .pp-tag{position:relative;display:inline-block;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;background:rgba(255,255,255,.16);border-radius:99px;padding:3px 9px}
+  .promo-prueba .pp-big{position:relative;display:block;font-weight:900;font-style:italic;text-transform:uppercase;font-size:44px;line-height:1;margin:8px 0 4px;transform:scaleX(.82);transform-origin:center;white-space:nowrap}
+  .promo-prueba .pp-big small{font-size:22px;margin-left:4px}
+  .promo-prueba p{position:relative;font-size:15px;line-height:1.35;max-width:320px;margin:0 auto}
+  .promo-prueba .pp-fine{font-size:11.5px;color:rgba(255,255,255,.78);margin-top:7px}
   .demo-bar{background:var(--warn);color:#111;text-align:center;font-size:13px;padding:6px;font-weight:600}
 </style>
 </head>
@@ -993,6 +1000,12 @@ function renderVerificar() {
 const PRUEBA_KEY = "pf_prueba";
 const pr = {dia: null, listo: null};
 function pruebaGuardada() { try { const x = JSON.parse(localStorage.getItem(PRUEBA_KEY)); return x && inicioMs(x.fecha, x.hora) > Date.now() ? x : null; } catch (e) { return null; } }
+// Cartel de la promo: 20% en efectivo pagando el plan el mismo día de la clase de prueba
+const PROMO_PRUEBA = `<div class="promo-prueba">${BOLT}
+  <span class="pp-tag">Solo el día de tu clase</span>
+  <span class="pp-big">20% OFF <small>en efectivo</small></span>
+  <p>Si te gusta y abonás tu plan el mismo día de tu clase de prueba, tenés un 20% de descuento pagando en efectivo.</p>
+  <p class="pp-fine">No acumulable con otras promociones.</p></div>`;
 function renderPrueba() {
   const cfg = state.cfg, ahora = Date.now(), minAnt = cfg.cancelMin * 60e3;
   const ya = pr.listo || pruebaGuardada();
@@ -1003,7 +1016,7 @@ function renderPrueba() {
       <p class="muted">Córdoba 340, Cipolletti</p>
       <p class="small muted" style="margin-top:12px">Si necesitás cambiar el horario, escribinos por WhatsApp.</p>
       <a class="btn sec" style="display:inline-block;text-decoration:none;margin-top:12px" target="_blank" href="${waLink(WHATSAPP, `Hola! Reservé mi clase de prueba para el ${fmtLargo(ya.fecha)} a las ${ya.hora}. Soy ${ya.nombre}.`)}">Escribir por WhatsApp</a>
-      </div><p class="center"><button class="link" data-a="prOtra">Reservar para otra persona</button></p></div>`;
+      </div>${PROMO_PRUEBA}<p class="center"><button class="link" data-a="prOtra">Reservar para otra persona</button></p></div>`;
     return;
   }
   const dias = diasReservables().filter(d => (dow(d) !== 0 && dow(d) !== 6) || slotsDelDia(cfg, d).length); // sin sábados ni domingos
@@ -1013,6 +1026,7 @@ function renderPrueba() {
   $app.innerHTML = `${demoBar()}<div class="wrap" style="padding-top:22px"><div class="center">${LOGO}</div>
     <div class="center" style="margin:18px 0 6px"><h2 style="transform:none;margin:0">Clase de prueba gratis</h2>
     <p class="muted small" style="margin-top:4px">${cfg.duracion} minutos, con la profe al lado. Elegí el día y el horario que te quede cómodo.</p></div>
+    ${PROMO_PRUEBA}
     ${pr.previo ? `<div class="note acc">Tu clase del ${fmtLargo(pr.previo.fecha)} se canceló. Elegí otro día y horario: tu ficha ya está guardada.</div>` : ""}
     <div class="days">${dias.map(d => { const off = diaBloqueado(d) || !slotsDelDia(cfg, d).some(h => libre(d, h));
       return `<button class="day ${d === f ? "sel" : ""} ${off ? "off" : ""}" data-a="prDia" data-f="${d}"><small>${DIAS[dow(d)]}</small><b>${Number(d.slice(8))}</b><small>${MESES[Number(d.slice(5,7))-1].slice(0,3)}</small></button>`; }).join("")}</div>
