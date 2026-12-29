@@ -1397,13 +1397,15 @@ function archivoADataURL(file) {
 async function subirComprobante() {
   const box = await modal({title: "Subir comprobante", ok: "Enviar", html: `<p class="sub">Subí la captura de la transferencia (Prex, banco o billetera). La revisamos y te renovamos el plan.</p>
     <label>Comprobante (foto o PDF)</label><input type="file" name="f" accept="image/*,application/pdf">
+    <label>Plan que pagaste</label><select name="pl">${PLANES.map(p => `<option value="${p.id}" ${p.id === (state.alumno?.plan || "") ? "selected" : ""}>${p.nombre}</option>`).join("")}</select>
     <label>Monto que pagaste</label><input type="number" name="m" inputmode="numeric" placeholder="Ej: 306000">
     <label>Nota (opcional)</label><input name="n" placeholder="Ej: pago de 2 meses">`});
   if (!box) return;
   const file = box.querySelector("[name=f]").files[0];
   if (!file) return toast("Elegí la foto o el PDF del comprobante");
   let img; try { img = await archivoADataURL(file); } catch (e) { return toast(e.message); }
-  const c = {img, tipo: /pdf/i.test(file.type) ? "pdf" : "img", monto: Number(box.querySelector("[name=m]").value) || 0,
+  const plSel = box.querySelector("[name=pl]")?.value;
+  const c = {img, tipo: /pdf/i.test(file.type) ? "pdf" : "img", monto: Number(box.querySelector("[name=m]").value) || 0, ...(PLANES.some(p => p.id === plSel) ? {plan: plSel} : {}),
     nota: box.querySelector("[name=n]").value.trim().slice(0, 200), nombre: state.alumno.nombre || "", fecha: hoy(), subido: Date.now()};
   if (await run(() => state.B.subirComprobante(c), "¡Listo! Lo revisamos y te avisamos por mail")) {
     state.comps = await state.B.misComprobantes().catch(() => state.comps); renderAlumno();
@@ -1434,6 +1436,12 @@ async function verComprobante(id) {
     html: c.tipo === "pdf" ? `<iframe src="${url}" style="width:100%;height:60vh;border:0;background:#fff;border-radius:10px"></iframe><p><a class="link" target="_blank" href="${url}">Abrir el PDF</a></p>`
       : `<img src="${url}" alt="Comprobante" style="width:100%;border-radius:10px;background:#fff">`});
 }
+// Plan que coincide justo con el monto pagado (1, 2 o 3 meses, o el total de una suscripción); si no coincide ninguno, ""
+function planPorMonto(m) {
+  m = Number(m) || 0; if (!m) return "";
+  const ok = PLANES.filter(p => [1, 2, 3].some(n => Math.round(p.precio * n) === m) || PAGOS.some(g => Math.round(totalPeriodo(p.id, g.id) || 0) === m));
+  return ok.length === 1 ? ok[0].id : "";
+}
 async function aprobarComprobante(id) {
   const c = (state.comps || []).find(x => x.id === id);
   // Voucher: quien lo recibe todavía no es alumna; al aprobar se le da el alta con el plan que eligió (solo turnos de la tarde)
@@ -1442,6 +1450,8 @@ async function aprobarComprobante(id) {
     voucher: c.voucher, soloTarde: true, desdeHora: VOUCHER.desdeHora, alta: hoy(), notas: "Entró con el voucher " + c.voucher + (VOUCHERS[c.voucher] ? " (de parte de " + VOUCHERS[c.voucher] + ")" : "")} : null));
   if (!a) return toast("No encuentro la alumna de este comprobante en Alumnos");
   const h = hoy(), meses0 = PAGOS.find(x => x.id === a.pago)?.meses || 1;
+  // Plan del pack nuevo: el que pagó (el que eligió al subir el comprobante, o el que coincide con el monto), no el plan anterior
+  const plan0 = PLANES.some(p => p.id === c.plan) ? c.plan : planPorMonto(c.monto) || a.plan || "2x";
   // el plan arranca el día que pagó (fecha del comprobante), no desde el vencimiento anterior
   let ini0 = c.fecha && c.fecha <= h ? c.fecha : h;
   // Si paga antes de que le venza el plan (o el mismo día), los días que le quedan son del plan anterior:
@@ -1450,6 +1460,8 @@ async function aprobarComprobante(id) {
   if (pagoAlVencer) ini0 = addDays(a.vence, 1);
   const box = await modal({title: nuevaV ? "Aprobar y dar de alta" : "Aprobar y renovar", ok: "Aprobar", html: `<p><b>${esc(a.nombre || a.email)}</b>${c.monto ? " · pagó " + plata(c.monto) : ""}</p>
     ${nuevaV ? `<div class="note acc" style="margin:8px 0">🎁 Entra con el voucher ${esc(c.voucher)}: se le da el alta en el plan <b>${esc(planNombre(a.plan).toLowerCase())}</b> y durante este plan reserva solo turnos de la tarde (desde las ${VOUCHER.desdeHora} hs). Si corresponde, ${VOUCHER.desc}% off: ${plata((PLANES.find(p => p.id === a.plan)?.precio || 0) * (1 - VOUCHER.desc / 100))}.</div>` : ""}
+    <label>Plan que pagó</label><select name="pl">${PLANES.map(p => `<option value="${p.id}" ${p.id === plan0 ? "selected" : ""}>${p.nombre}</option>`).join("")}</select>
+    ${!nuevaV && a.plan && a.plan !== plan0 ? `<p class="small" style="color:var(--warn);margin-top:6px">Cambia de plan: antes tenía ${esc(planNombre(a.plan).toLowerCase())}.</p>` : ""}
     <div class="grid2"><div><label>Nuevo inicio</label><input type="date" name="i" value="${ini0}"></div>
     <div><label>Meses que paga</label><select name="m">${[1, 2, 3].map(n => `<option value="${n}" ${n === meses0 ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
     <p class="sub" style="margin-top:10px">Vence: <b id="cVence"></b></p>
@@ -1460,9 +1472,10 @@ async function aprobarComprobante(id) {
       const calc = () => v.textContent = i.value ? fmtFecha(addMonths(i.value, Number(m.value))) : "—"; i.onchange = m.onchange = calc; calc(); }});
   if (!box) return;
   const inicio = box.querySelector("[name=i]").value, vence = addMonths(inicio, Number(box.querySelector("[name=m]").value)), avisar = box.querySelector("[name=av]").checked;
+  const plan = PLANES.some(p => p.id === box.querySelector("[name=pl]").value) ? box.querySelector("[name=pl]").value : a.plan;
   if (!inicio) return toast("Elegí la fecha de inicio");
   if (await run(async () => {
-    await state.B.saveAlumno({...a, inicio, vence, activo: true, ...(nuevaV ? {soloTardeHasta: vence} : {})});
+    await state.B.saveAlumno({...a, plan, inicio, vence, activo: true, ...(nuevaV ? {soloTardeHasta: vence} : {})});
     // avisoAlumna: true para que el programa de avisos no mande un segundo mail (el aviso lo manda la difusión de abajo, si se marcó)
     await state.B.resolverComprobante(id, {estado: "aprobado", inicio, vence, revisado: h, avisoAlumna: true});
     if (c.monto > 0) await finAuto("comp_" + id, {tipo: "ingreso", fecha: h, nombre: a.nombre || a.email, alumnoEmail: a.email, dni: "", medio: "Transferencia", monto: Number(c.monto),
@@ -2458,17 +2471,27 @@ async function turnosAlumna(email) {
     });
   }});
 }
+// Débitos de Mercado Pago asociados cuyo plan (veces por semana) no coincide con el plan cargado en la alumna: solo avisa, no cambia nada
+function mpPlanDistinto() {
+  const dif = (state.mp || []).filter(m => m.alumno && m.estado === "authorized").map(m => {
+    const v = (String(m.plan || "").match(/(\d)\s*ve/) || [])[1], a = alumnoDe(m.alumno);
+    return v && a && a.plan && a.plan !== v + "x" && (a.vence || "") >= hoy() ? {m, a, susc: v + "x"} : null; }).filter(Boolean);
+  if (!dif.length) return "";
+  return `<div class="note"><b>⚠️ Plan distinto al débito de Mercado Pago (${dif.length})</b>
+    <p class="small" style="margin:4px 0 8px">El débito es de un plan y la alumna tiene cargado otro. Revisalo y corregilo en su ficha si hace falta. Desde el próximo cobro se toma solo el plan del débito.</p>
+    ${dif.map(({m, a, susc}) => `<div class="small" style="margin:4px 0"><b>${esc(a.nombre || a.email)}</b>: débito de ${esc(planNombre(susc).toLowerCase())}, cargada con ${esc(planNombre(a.plan).toLowerCase())}</div>`).join("")}</div>`;
+}
 // Débitos de Mercado Pago que todavía no se sabe de qué alumna son: se asocian una sola vez
 function mpPendientes() {
   const pend = (state.mp || []).filter(m => !m.alumno && m.estado !== "cancelled");
-  if (!pend.length) return "";
+  if (!pend.length) return mpPlanDistinto();
   const opts = state.alumnos.map(a => `<option value="${esc(a.email)}">${esc(a.nombre || a.email)}</option>`).join("");
   return `<div class="note acc"><b>💳 Débitos de Mercado Pago sin asociar (${pend.length})</b>
     <p class="small" style="margin:4px 0 8px">Elegí de qué alumna es cada uno. Desde ahí, cada vez que Mercado Pago cobre, el plan se renueva solo.</p>
     ${pend.map(m => `<div class="card" style="margin:8px 0"><b>${esc(m.nombre || "Sin nombre")}</b>
       <div class="sub">${esc(m.email || "mail no informado")}${m.monto ? " · " + plata(m.monto) : ""}${m.plan ? " · " + esc(m.plan) : ""}${m.ultimoPago ? " · último cobro " + fmtFecha(m.ultimoPago) : ""}</div>
       <div class="row" style="margin-top:8px"><select class="grow" style="width:auto" id="mpSel_${esc(m.id)}"><option value="">Elegir alumna…</option>${opts}</select>
-      <button class="btn sm" data-a="mpVincular" data-id="${esc(m.id)}">Asociar</button></div></div>`).join("")}</div>`;
+      <button class="btn sm" data-a="mpVincular" data-id="${esc(m.id)}">Asociar</button></div></div>`).join("")}</div>` + mpPlanDistinto();
 }
 function formAlumno(a = {}) {
   const nuevo = !a.email || !alumnoDe(a.email);
