@@ -620,6 +620,8 @@ Cómo trabajar:
 - Si nombran a una alumna, buscala con buscar_alumna y después mirá su situación con ver_alumna antes de contestar. No adivines datos: usá solo lo que devuelven las herramientas.
 - Para turnos de un día concreto usá turnos_del_dia.
 - Si algo no cierra (por ejemplo el plan cargado no coincide con el débito o con lo que pagó), decí la causa en una frase y qué hay que cambiar, dónde y con qué botón.
+- El plan vigente es planActualCargadoEnLaFicha. planesAnteriores son planes viejos que ya terminaron: no los confundas con el actual.
+- Si la ficha ya está bien (por ejemplo planDeLaFichaCoincideConElDebito es "sí"), decí que ya está correcta y no propongas ningún cambio ni menciones el botón "Aplicar".
 ${corrige ? `- Si la solución es corregir el plan, la forma de pago, las fechas o si está activa, siempre llamá a proponer_cambio con los valores nuevos, en vez de dar los pasos para editar la ficha a mano. Eso muestra un botón para que la dueña confirme: vos no cambiás nada. Después de proponerlo, decí en una línea que lo confirme con el botón "Aplicar".
 - No propongas cambios de turnos, de pagos, de finanzas ni de mails: para eso explicá los pasos.` : `- No cambiás nada en la app: explicá los pasos para que lo haga la dueña.`}
 - Nunca hablés de la ficha médica ni de salud: no tenés acceso. Si preguntan por eso, que la abran en Agenda > tocar a la persona > Ficha médica.
@@ -653,7 +655,10 @@ async function toolVerAlumna(email) {
     const hs = slotsDelDia(state.cfg, f).filter(x => inicioMs(f, x) > Date.now() + 3600e3); if (!hs.length) continue;
     pruebas.push({dia: fmtCorto(f), hora: hs[0], resultado: validarReserva(a, rs, f, hs[0]) || "puede reservar"});
   }
+  const vd = m ? Number(vecesDeTexto(m.plan)) || 0 : 0;
   return {
+    planActualCargadoEnLaFicha: planNombre(a.plan),
+    planDeLaFichaCoincideConElDebito: m && vd ? (vd === vecesSemana(a) ? "sí" : "no") : "no aplica",
     ...resumenAlumna(a),
     sinRestricciones: !!a.sinRestricciones, planEstirado: !!a.cuposHastaVence,
     soloTardeVoucher: !!a.soloTarde, notas: a.notas ? "tiene notas cargadas" : "",
