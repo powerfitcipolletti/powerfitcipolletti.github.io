@@ -574,6 +574,328 @@ function seedDemo() {
   return {config: cfg, alumnos: al, reservas: res, bloqueos: [], profes: [{email: "juli.demo@gmail.com", nombre: "Juli"}]};
 }
 
+/* ============================ ASISTENTE DE IA (panel de dueñas) ============================
+   Vista previa: responde con Claude a través de la página (capacidad "sample").
+   En el panel real, la misma lógica llamaría a Gemini por medio de un Worker que guarda la clave.
+   El asistente lee datos con herramientas (buscar alumna, ver su ficha de plan, turnos del día).
+   Nunca recibe la ficha médica. Solo cambia algo si la dueña toca "Aplicar" en la propuesta. */
+const ASIST = {abierto: false, modo: "corrige", hist: [], ocupado: false, sample: undefined, ctrl: null};
+
+const ASIST_REGLAS = () => {
+  const c = state.cfg || DEFAULT_CFG;
+  const hs = Object.entries((c.horariosDesde && hoy() >= c.horariosDesde ? c.horariosNuevos : c.horarios) || {})
+    .filter(([, v]) => v).map(([d, v]) => DIAS_L[d] + ": " + v).join("; ");
+  return `REGLAS DE POWERFIT CIPOLLETTI (gimnasio de electrofitness, clases de 20 minutos)
+- Planes por frecuencia: ${PLANES.map(p => `${p.nombre} (${plata(p.precio)} por mes, ${p.cupoMes} turnos cada 30 días)`).join("; ")}.
+- Formas de pago: ${PAGOS.map(p => p.nombre + (p.sinCargo ? " (sin cargo)" : "")).join("; ")}. "Otro" es transferencia o efectivo de 1 mes. Los descuentos no se acumulan.
+- Suscripción de Mercado Pago (débito cada 2 o 3 meses): se renueva sola con cada cobro y toma el plan del débito. Quien paga con débito no sube comprobante. Ejemplo: 2 veces por semana cada 2 meses = ${plata(totalPeriodo("2x", "2m") || 0)}.
+- Cupo: el total del plan pagado (turnos por mes x meses pagados) se usa hasta el vencimiento. Máximo ${c.maxSemana} turnos por semana en todos los planes (para poder recuperar), un turno por día y como mucho ${c.maxSeguidos} días seguidos (es una excepción).
+- Cada alumna reserva hasta el vencimiento de su plan. Cancelar o cambiar hasta ${c.cancelMin} minutos antes. ${c.capacidad} personas por turno, un turno cada ${c.intervalo} minutos.
+- Horario: ${hs}. Feriados cerrados salvo que se abran en Bloqueos.
+- Los planes nunca se solapan: si paga antes de que venza (o el mismo día del vencimiento), el turno de ese día es del plan viejo y el nuevo arranca al día siguiente del vencimiento.
+- Si paga en efectivo en el gimnasio, la profe lo registra en el turno (Registrar efectivo) y el pack se activa solo con mail a la alumna.
+- Voucher "Regalá la experiencia": ${VOUCHER.desc}% off, solo turnos de la tarde (desde las ${VOUCHER.desdeHora}), válido hasta ${fmtFecha(VOUCHER.hasta)}, no acumulable.
+- Clase de prueba: gratis, una por persona. Si la misma persona (mismo teléfono) ya hizo la prueba con otro mail, la app la bloquea y le pide escribir por WhatsApp.
+- Si una dueña da de alta a alguien a mano, antes de su primer turno la app le pide completar la ficha.
+- "Sin restricciones" en la ficha del plan: reserva, cambia o cancela cuando quiera, sin límite por semana. "Plan estirado": excepción para usar el total de turnos hasta el vencimiento.`;
+};
+
+const ASIST_MANUAL = `CÓMO SE USA EL PANEL DE DUEÑAS (pestañas de arriba)
+- Agenda: muestra el día o la semana (botones ‹ ›, Hoy, Semana). En cada horario, "+ Agregar" suma una alumna o una clase de prueba. Tocando a una persona: Presente, Ausente, Registrar efectivo, Ficha médica, Anotaciones, Mover turno, Agregar comentario y Quitar del turno.
+- Tablero: resumen de alumnas vigentes, vencidas, ingreso mensual y ocupación de la semana.
+- Finanzas: ingresos y gastos por mes, resumen del año, importar o exportar a Excel. Los cobros de comprobantes aprobados y del débito se cargan solos.
+- Pruebas: las clases de prueba reservadas y las que ya pasaron.
+- Alumnos: buscador por nombre, mail o teléfono, botón "+ Nuevo" y filtros (Activos, Vencen pronto, Vencidos, Inactivos). Arriba aparecen los comprobantes de pago para revisar (Ver, "Aprobar y renovar" donde se elige el plan que pagó, la fecha de inicio y los meses; o Rechazar con un motivo), los débitos de Mercado Pago sin asociar (elegir la alumna y Asociar) y el aviso "Plan distinto al débito de Mercado Pago". Tocando la tarjeta de una alumna se abre "Editar alumno": plan, forma de pago, inicio, vence, Activo, Sin restricciones, Plan estirado, registrar un pago y notas; se guarda con Guardar. En la tarjeta también están "Ver sus turnos", "Anotaciones" y "Baja de plan".
+- Mails: avisos por mail a grupos de alumnas, con plantillas.
+- Bloqueos: feriados (Cerrado o Abierto) y "Bloquear día u horario" con fecha, todo el día o desde-hasta, y motivo. Los turnos ya reservados ahí no se borran solos: hay que avisar y moverlos desde la Agenda.
+- Links: los links para alumnas, profes, clase de prueba, ficha y voucher, para copiar.
+- Ajustes: personas por turno, cada cuántos minutos hay turno, minutos para cancelar, máximo por semana, días seguidos, horarios y profes.`;
+
+function asistInstrucciones() {
+  const corrige = ASIST.modo === "corrige";
+  return `Sos el asistente del panel de dueñas de la app de turnos de PowerFit Cipolletti. Te consultan Ailo o Marce (dueñas) cuando Flor no está. Hoy es ${fmtLargo(hoy())} de ${hoy().slice(0, 4)}.
+Tu trabajo: explicar cómo hacer algo en el panel, encontrar por qué pasa algo con una alumna y recordar las reglas del gym.
+
+Cómo trabajar:
+- Si nombran a una alumna, buscala con buscar_alumna y después mirá su situación con ver_alumna antes de contestar. No adivines datos: usá solo lo que devuelven las herramientas.
+- Para turnos de un día concreto usá turnos_del_dia.
+- Si algo no cierra (por ejemplo el plan cargado no coincide con el débito o con lo que pagó), decí la causa en una frase y qué hay que cambiar, dónde y con qué botón.
+${corrige ? `- Si la solución es corregir el plan, la forma de pago, las fechas o si está activa, llamá a proponer_cambio con los valores nuevos. Eso muestra un botón para que la dueña confirme: vos no cambiás nada. Después de proponerlo, decí en una línea que lo confirme con el botón "Aplicar".
+- No propongas cambios de turnos, de pagos, de finanzas ni de mails: para eso explicá los pasos.` : `- No cambiás nada en la app: explicá los pasos para que lo haga la dueña.`}
+- Nunca hablés de la ficha médica ni de salud: no tenés acceso. Si preguntan por eso, que la abran en Agenda > tocar a la persona > Ficha médica.
+- Si no sabés algo o la regla no está escrita acá, decí que lo consulten con Flor.
+
+Cómo escribir: castellano de Argentina, con voseo, cálido y directo. Respuestas cortas: la causa o la respuesta primero, después como mucho 3 o 4 pasos numerados. Nombrá los botones como aparecen en el panel, entre comillas. Sin emojis ni títulos.
+
+${ASIST_REGLAS()}
+
+${ASIST_MANUAL}`;
+}
+
+/* ---------- Herramientas que lee el asistente (solo lectura, salvo proponer_cambio que pide confirmación) ---------- */
+const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const mpDe = email => (state.mp || []).find(m => m.alumno === email);
+const vecesDeTexto = t => (String(t || "").match(/(\d)\s*ve/) || [])[1];
+function resumenAlumna(a) {
+  return {nombre: a.nombre || "", email: a.email, plan: planNombre(a.plan), formaDePago: pagoNombre(a.pago),
+    inicio: a.inicio || "", vence: a.vence || "", estado: estadoVence(a).k, activa: a.activo !== false};
+}
+async function toolVerAlumna(email) {
+  const a = alumnoDe(email); if (!a) return {error: "No encontré esa alumna. Buscala primero con buscar_alumna."};
+  const rs = await state.B.reservasDe(email).catch(() => []), h = hoy();
+  const fut = rs.filter(r => inicioMs(r.fecha, r.hora) > Date.now()).sort((x, y) => (x.fecha + x.hora).localeCompare(y.fecha + y.hora));
+  const c = cicloDe(a, h), lun = lunesDe(h);
+  const m = mpDe(email), comps = (state.comps || []).filter(x => x.email === email);
+  // Prueba de reserva: qué le dice la app si intenta reservar en los próximos días hábiles
+  const pruebas = [];
+  for (let i = 0; i < 10 && pruebas.length < 5; i++) {
+    const f = addDays(h, i); if (diaBloqueado(f)) continue;
+    const hs = slotsDelDia(state.cfg, f).filter(x => inicioMs(f, x) > Date.now() + 3600e3); if (!hs.length) continue;
+    pruebas.push({dia: fmtCorto(f), hora: hs[0], resultado: validarReserva(a, rs, f, hs[0]) || "puede reservar"});
+  }
+  return {
+    ...resumenAlumna(a),
+    sinRestricciones: !!a.sinRestricciones, planEstirado: !!a.cuposHastaVence,
+    soloTardeVoucher: !!a.soloTarde, notas: a.notas ? "tiene notas cargadas" : "",
+    planesAnteriores: (a.anteriores || []).map(x => ({plan: planNombre(x.plan), formaDePago: pagoNombre(x.pago), inicio: x.inicio, vence: x.vence})),
+    cupo: cupoMes(a) ? {desde: c.desde, hasta: c.hasta, total: cupoMes(a), usados: enCiclo(rs, c)} : "sin tope de cupo",
+    turnosEstaSemana: rs.filter(r => lunesDe(r.fecha) === lun).length,
+    proximosTurnos: fut.slice(0, 6).map(r => fmtCorto(r.fecha) + " " + r.hora),
+    debitoMercadoPago: m ? {planDelDebito: m.plan || "", vecesPorSemanaDelDebito: vecesDeTexto(m.plan) || "", monto: m.monto || 0, estado: m.estado, ultimoCobro: m.ultimoPago || ""} : "no tiene débito asociado",
+    comprobantesPendientes: comps.map(x => ({fecha: x.fecha, monto: x.monto, planQueEligio: x.plan ? planNombre(x.plan) : ""})),
+    siIntentaReservar: pruebas
+  };
+}
+function toolTurnosDia(fecha) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha || "")) return {error: "Pasá la fecha como AAAA-MM-DD"};
+  const rs = (state.resRango || []).filter(r => r.fecha === fecha).sort((x, y) => x.hora.localeCompare(y.hora));
+  const b = diaBloqueado(fecha);
+  return {dia: fmtLargo(fecha), bloqueado: b ? (b.motivo || "sí") : "no", horarios: slotsDelDia(state.cfg, fecha),
+    turnos: rs.map(r => ({hora: r.hora, persona: esPrueba(r) ? (r.nombre || "") + " (clase de prueba)" : (alumnoDe(r.email)?.nombre || r.email)}))};
+}
+function toolProponer(inp) {
+  const a = alumnoDe(inp.email); if (!a) return {error: "No encontré esa alumna"};
+  const ch = {}, ok = /^\d{4}-\d{2}-\d{2}$/;
+  if (inp.plan && PLANES.some(p => p.id === inp.plan)) ch.plan = inp.plan;
+  if (inp.formaDePago && PAGOS.some(p => p.id === inp.formaDePago)) ch.pago = inp.formaDePago;
+  if (inp.inicio && ok.test(inp.inicio)) ch.inicio = inp.inicio;
+  if (inp.vence && ok.test(inp.vence)) ch.vence = inp.vence;
+  if (typeof inp.activa === "boolean") ch.activo = inp.activa;
+  Object.keys(ch).forEach(k => { if (a[k] === ch[k]) delete ch[k]; });
+  if (!Object.keys(ch).length) return {error: "No hay nada para cambiar: esos valores ya son los que tiene"};
+  asistTarjetaCambio(a, ch, String(inp.motivo || "").slice(0, 200));
+  return {ok: true, nota: "La propuesta quedó en pantalla con el botón Aplicar. No se cambió nada todavía."};
+}
+function asistTools() {
+  const t = [
+    {name: "buscar_alumna", description: "Busca alumnas por nombre, apellido, mail o teléfono. Devuelve plan, forma de pago, fechas y estado.",
+      inputSchema: {type: "object", properties: {texto: {type: "string"}}, required: ["texto"]},
+      execute: ({texto}) => { const q = norm(texto).split(/\s+/).filter(Boolean);
+        const r = (state.alumnos || []).filter(a => q.every(w => norm(a.nombre + " " + a.email + " " + (a.telefono || "")).includes(w))).slice(0, 6).map(resumenAlumna);
+        return r.length ? r : {resultado: "Ninguna alumna coincide"}; }},
+    {name: "ver_alumna", description: "Situación completa de una alumna por su mail: plan cargado, planes anteriores, cupo usado, turnos, débito de Mercado Pago, comprobantes pendientes y qué le dice la app si intenta reservar en los próximos días.",
+      inputSchema: {type: "object", properties: {email: {type: "string"}}, required: ["email"]},
+      execute: ({email}) => toolVerAlumna(email)},
+    {name: "turnos_del_dia", description: "Turnos reservados de un día (AAAA-MM-DD), horarios del día y si está bloqueado.",
+      inputSchema: {type: "object", properties: {fecha: {type: "string"}}, required: ["fecha"]},
+      execute: ({fecha}) => toolTurnosDia(fecha)}
+  ];
+  if (ASIST.modo === "corrige") t.push({name: "proponer_cambio",
+    description: "Propone corregir la ficha del plan de una alumna. Muestra un botón para que la dueña confirme; no cambia nada por sí solo. plan: 1x, 2x o 3x. formaDePago: 2m, 3m, otro, gift o sorteo. Fechas AAAA-MM-DD.",
+    inputSchema: {type: "object", properties: {email: {type: "string"}, plan: {type: "string", enum: PLANES.map(p => p.id)},
+      formaDePago: {type: "string", enum: PAGOS.map(p => p.id)}, inicio: {type: "string"}, vence: {type: "string"}, activa: {type: "boolean"}, motivo: {type: "string"}}, required: ["email", "motivo"]},
+    execute: inp => toolProponer(inp)});
+  return t;
+}
+
+/* ---------- Pantalla ---------- */
+const ASIST_EJEMPLOS = [
+  "Laura Paz pagó la suscripción de 2 veces por semana por 2 meses y figura con 3 veces",
+  "¿Por qué Pedro Gómez no puede reservar?",
+  "¿Cómo apruebo un comprobante de transferencia?",
+  "Quiero bloquear el viernes desde las 16 por un corte de luz",
+  "Si una alumna paga el mismo día que le vence, ¿cuándo arranca el plan nuevo?",
+  "¿Cuántos turnos le quedan a Martín López?"
+];
+function asistMd(t) { // texto de la IA: primero se escapa todo, después negritas y listas
+  return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").split(/\n{2,}/).map(p => {
+    const ls = p.split("\n");
+    if (ls.every(l => /^\s*(\d+[.)]|[-•*])\s+/.test(l))) {
+      const num = /^\s*\d/.test(ls[0]);
+      return `<${num ? "ol" : "ul"}>${ls.map(l => `<li>${l.replace(/^\s*(\d+[.)]|[-•*])\s+/, "")}</li>`).join("")}</${num ? "ol" : "ul"}>`;
+    }
+    return `<p>${ls.join("<br>")}</p>`;
+  }).join("");
+}
+function asistMontar() {
+  const st = document.createElement("style");
+  st.textContent = `
+  #asBtn[hidden]{display:none}
+  #asBtn{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:50;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:12px 18px;background:var(--accent);color:#fff;font:700 15px/1 inherit;box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer}
+  #asBtn img{width:18px;height:22px}
+  #asPanel{position:fixed;inset:auto 0 0 auto;width:min(440px,100vw);height:min(720px,92vh);z-index:60;background:var(--card);border:1px solid var(--line);border-radius:18px 18px 0 0;display:none;flex-direction:column;box-shadow:0 -10px 40px rgba(0,0,0,.5)}
+  @media(min-width:700px){#asPanel{right:16px;bottom:16px;border-radius:18px}}
+  #asPanel.on{display:flex}
+  .asHead{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .asHead b{font-size:16px}.asHead .sub{margin:0}
+  .asModo{display:flex;gap:6px;padding:10px 16px 0}
+  .asModo button{flex:1;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px;padding:8px;font:600 13px/1.2 inherit;cursor:pointer}
+  .asModo button.sel{background:var(--card2);color:var(--text);border-color:var(--accent2)}
+  #asLog{flex:1;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+  .asMsg{max-width:92%;padding:10px 12px;border-radius:14px;font-size:15px;line-height:1.45}
+  .asMsg p{margin:0 0 6px}.asMsg p:last-child{margin:0}.asMsg ol,.asMsg ul{margin:4px 0;padding-left:20px}
+  .asMsg.yo{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+  .asMsg.ia{align-self:flex-start;background:var(--card2);border-bottom-left-radius:4px}
+  .asMsg.ia.pensando{color:var(--muted)}
+  .asCambio{align-self:stretch;border:1px solid var(--accent2);border-radius:14px;padding:12px;background:rgba(21,101,255,.08)}
+  .asCambio table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
+  .asCambio td{padding:4px 6px;border-top:1px solid var(--line)}
+  .asCambio td:first-child{color:var(--muted)}
+  .asEj{display:flex;flex-direction:column;gap:6px}
+  .asEj button{text-align:left;border:1px solid var(--line);background:transparent;color:var(--text);border-radius:12px;padding:10px 12px;font:14px/1.35 inherit;cursor:pointer}
+  .asEj button:hover{border-color:var(--accent2)}
+  .asIn{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  .asIn textarea{flex:1;resize:none;height:46px;max-height:120px;border-radius:12px;font-size:16px;padding:11px 12px}
+  .asIn .btn{min-width:46px}`;
+  document.head.appendChild(st);
+  const b = document.createElement("button");
+  b.id = "asBtn"; b.type = "button"; b.innerHTML = `<img src="${BOLT_SRC}" alt="">Asistente`;
+  const p = document.createElement("div");
+  p.id = "asPanel"; p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Asistente del panel");
+  p.innerHTML = `<div class="asHead"><img src="${BOLT_SRC}" alt="" style="width:20px;height:26px"><div class="grow"><b>Asistente PowerFit</b><div class="sub small">Para cuando Flor no está. Mira la app, no la ficha médica.</div></div>
+      <button class="btn sec sm" id="asNuevo" type="button">Nueva</button><button class="btn sec sm" id="asCerrar" type="button" aria-label="Cerrar">✕</button></div>
+    <div class="asModo" role="radiogroup" aria-label="Qué puede hacer"><button type="button" data-m="explica">Solo explica</button><button type="button" data-m="corrige">Explica y corrige con tu OK</button></div>
+    <div id="asLog" aria-live="polite"></div>
+    <form class="asIn" id="asForm"><textarea id="asTxt" placeholder="Escribí tu duda o qué pasa con una alumna"></textarea><button class="btn" type="submit" aria-label="Enviar">➤</button></form>`;
+  document.body.append(b, p);
+  b.addEventListener("click", () => asistAbrir(true));
+  p.querySelector("#asCerrar").addEventListener("click", () => asistAbrir(false));
+  p.querySelector("#asNuevo").addEventListener("click", () => { ASIST.ctrl?.abort(); ASIST.hist = []; ASIST.ocupado = false; asistPintar(); });
+  p.querySelectorAll(".asModo button").forEach(x => x.addEventListener("click", () => { ASIST.modo = x.dataset.m; asistPintarModo(); }));
+  p.querySelector("#asForm").addEventListener("submit", e => { e.preventDefault(); const t = p.querySelector("#asTxt"); const v = t.value.trim(); if (v) { t.value = ""; asistPreguntar(v); } });
+  p.querySelector("#asTxt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); p.querySelector("#asForm").requestSubmit(); } });
+  asistPintarModo(); asistPintar();
+  // El botón aparece solo cuando entró una dueña (no profes ni alumnas)
+  const ver = () => { const ok = state.rol === "admin" && RUTA === "duenas"; b.hidden = !ok || ASIST.abierto; if (!ok && ASIST.abierto) asistAbrir(false); };
+  ver(); setInterval(ver, 1500);
+}
+function asistPintarModo() {
+  document.querySelectorAll("#asPanel .asModo button").forEach(x => { x.classList.toggle("sel", x.dataset.m === ASIST.modo); x.setAttribute("aria-checked", x.dataset.m === ASIST.modo); });
+}
+function asistAbrir(on) {
+  if (on && state.rol !== "admin") return toast("Entrá como dueña para usar el asistente");
+  ASIST.abierto = on; document.getElementById("asPanel").classList.toggle("on", on);
+  document.getElementById("asBtn").hidden = on;
+  if (on) setTimeout(() => document.getElementById("asTxt")?.focus(), 50);
+}
+function asistPintar() {
+  const log = document.getElementById("asLog"); if (!log) return;
+  if (!ASIST.hist.length) {
+    log.innerHTML = `<div class="asMsg ia"><p>Hola. Contame qué pasa y lo reviso en la app: un plan que quedó mal, una alumna que no puede reservar, o cómo se hace algo.</p></div>
+      <div class="asEj">${ASIST_EJEMPLOS.map((t, i) => `<button type="button" data-i="${i}">${esc(t)}</button>`).join("")}</div>`;
+    log.querySelectorAll(".asEj button").forEach(x => x.addEventListener("click", () => asistPreguntar(ASIST_EJEMPLOS[x.dataset.i])));
+    return;
+  }
+  log.innerHTML = ASIST.hist.map(m => m.tipo === "cambio" ? m.html
+    : `<div class="asMsg ${m.role === "user" ? "yo" : "ia"}${m.pensando ? " pensando" : ""}">${m.role === "user" ? `<p>${esc(m.content)}</p>` : asistMd(m.content || "Revisando…")}</div>`).join("");
+  log.querySelectorAll("[data-aplicar]").forEach(x => x.addEventListener("click", () => asistAplicar(x.dataset.aplicar)));
+  log.querySelectorAll("[data-descartar]").forEach(x => x.addEventListener("click", () => asistDescartar(x.dataset.descartar)));
+  log.scrollTop = log.scrollHeight;
+}
+const asistValor = (k, v) => k === "plan" ? planNombre(v) : k === "pago" ? pagoNombre(v) : k === "activo" ? (v ? "Sí" : "No") : fmtFecha(v);
+const ASIST_CAMPOS = {plan: "Plan", pago: "Forma de pago", inicio: "Inicio", vence: "Vence", activo: "Activa"};
+function asistTarjetaCambio(a, ch, motivo) {
+  const id = "c" + Date.now();
+  ASIST.cambios = ASIST.cambios || {}; ASIST.cambios[id] = {email: a.email, ch};
+  const filas = Object.keys(ch).map(k => `<tr><td>${ASIST_CAMPOS[k]}</td><td>${esc(asistValor(k, a[k]))}</td><td><b>${esc(asistValor(k, ch[k]))}</b></td></tr>`).join("");
+  ASIST.hist.push({tipo: "cambio", id, html: `<div class="asCambio" id="${id}"><b>Corregir a ${esc(a.nombre || a.email)}</b>${motivo ? `<div class="small muted" style="margin-top:2px">${esc(motivo)}</div>` : ""}
+    <table><tr><td></td><td class="small muted">Ahora</td><td class="small muted">Queda</td></tr>${filas}</table>
+    <div class="row"><button class="btn sm" type="button" data-aplicar="${id}">Aplicar</button><button class="btn sec sm" type="button" data-descartar="${id}">No, dejalo</button></div></div>`});
+  asistPintar();
+}
+function asistCerrarTarjeta(id, txt) {
+  const m = ASIST.hist.find(x => x.id === id); if (!m) return;
+  m.html = m.html.replace(/<div class="row">[\s\S]*<\/div><\/div>$/, `<p class="small" style="margin:6px 0 0">${esc(txt)}</p></div>`); asistPintar();
+}
+async function asistAplicar(id) {
+  const c = ASIST.cambios?.[id], a = c && alumnoDe(c.email); if (!a) return;
+  const ok = await run(() => state.B.saveAlumno({...a, ...c.ch}), "Listo, quedó corregido");
+  if (!ok) return;
+  await cargarAdmin(); renderAdmin();
+  asistCerrarTarjeta(id, "Aplicado a las " + new Date().toLocaleTimeString("es-AR", {hour: "2-digit", minute: "2-digit", hour12: false}) + ". Lo podés ver en Alumnos.");
+}
+function asistDescartar(id) { asistCerrarTarjeta(id, "No se cambió nada."); }
+
+async function asistPreguntar(txt) {
+  if (ASIST.ocupado) return;
+  // Vista previa en claude.ai: responde Claude. En el panel real: Gemini por Firebase (asistente-gemini.js)
+  if (ASIST.sample === undefined) ASIST.sample = window.claude?.use ? await window.claude.use("sample").catch(() => null) : (typeof asistLlamar === "function" ? asistLlamar : null);
+  ASIST.hist.push({role: "user", content: txt});
+  if (!ASIST.sample) { ASIST.hist.push({role: "assistant", content: "En esta vista el asistente no puede responder. Abrí la página desde claude.ai con tu cuenta."}); return asistPintar(); }
+  const resp = {role: "assistant", content: "", pensando: true}; ASIST.hist.push(resp); ASIST.ocupado = true; asistPintar();
+  const charla = ASIST.hist.filter(m => m.role && !m.pensando && m !== resp).map(m => ({role: m.role, content: m.content}));
+  charla[0] = {role: "user", content: asistInstrucciones() + "\n\nPRIMERA CONSULTA:\n" + charla[0].content};
+  ASIST.ctrl = new AbortController();
+  try {
+    const r = await ASIST.sample(charla, {tools: asistTools(), cache: false, signal: ASIST.ctrl.signal,
+      onText: ({text}) => { if (text && !/^Thinking/i.test(text)) { resp.content = text; resp.pensando = false; asistPintar(); } }});
+    resp.content = r.text || resp.content || "No encontré qué responder. Probá contarlo de otra forma.";
+  } catch (e) {
+    resp.content = e?.code === "rate_limited" ? "Están llegando muchas consultas juntas. Esperá un minuto y probá de nuevo."
+      : e?.code === "not_granted" ? "Para probar el asistente hay que darle permiso a la página cuando lo pida."
+      : e?.name === "AbortError" ? "" : "No pude responder ahora. Probá de nuevo en un rato.";
+  }
+  resp.pensando = false; ASIST.ocupado = false;
+  if (!resp.content) ASIST.hist = ASIST.hist.filter(m => m !== resp);
+  asistPintar();
+}
+
+/* ===== Asistente en el panel real: Gemini por Firebase AI Logic =====
+   Reemplaza al motor de la vista previa (Claude por la página) con Gemini dentro del proyecto de Firebase del gym.
+   No usa clave: Firebase autoriza la llamada y la Verificación de aplicaciones (App Check) frena a otros sitios.
+   Se carga en una app de Firebase aparte ("asistente", versión nueva) para no tocar la versión que usa el resto de la app. */
+const ASIST_MODELO = "gemini-3.5-flash-lite";
+const ASIST_FB = "https://www.gstatic.com/firebasejs/13.4.0/";
+const APPCHECK_SITE_KEY = "6Lc0PlQuAAAAABiXLwq6u9Vxv_s73V-LwDpSZLtv"; // clave del sitio de reCAPTCHA Enterprise registrada en App Check (consola de Firebase)
+let _asistAI = null;
+async function asistModelo(sistema, tools) {
+  if (!_asistAI) {
+    const [{initializeApp}, AI, AC] = await Promise.all([import(ASIST_FB + "firebase-app.js"), import(ASIST_FB + "firebase-ai.js"), import(ASIST_FB + "firebase-app-check.js")]);
+    const app = initializeApp(FIREBASE_CONFIG, "asistente");
+    if (APPCHECK_SITE_KEY) AC.initializeAppCheck(app, {provider: new AC.ReCaptchaEnterpriseProvider(APPCHECK_SITE_KEY), isTokenAutoRefreshEnabled: true});
+    _asistAI = {AI, ai: AI.getAI(app, {backend: new AI.GoogleAIBackend()})};
+  }
+  const {AI, ai} = _asistAI, S = AI.Schema;
+  const aSchema = p => { // propiedades del formato de la vista previa → esquema de Firebase
+    const props = {}, req = p.required || [];
+    for (const [k, v] of Object.entries(p.properties || {}))
+      props[k] = v.enum ? S.enumString({enum: v.enum}) : v.type === "boolean" ? S.boolean() : S.string();
+    return S.object({properties: props, optionalProperties: Object.keys(props).filter(k => !req.includes(k))});
+  };
+  return AI.getGenerativeModel(ai, {model: ASIST_MODELO, systemInstruction: sistema,
+    tools: [{functionDeclarations: tools.map(t => ({name: t.name, description: t.description, parameters: aSchema(t.inputSchema)}))}]});
+}
+// Misma forma que sample() de la vista previa: recibe la charla y las herramientas, devuelve {text}
+async function asistLlamar(charla, {tools}) {
+  const sistema = asistInstrucciones();
+  const msgs = charla.map((m, i) => ({...m, content: i === 0 ? m.content.replace(sistema + "\n\nPRIMERA CONSULTA:\n", "") : m.content}));
+  const model = await asistModelo(sistema, tools);
+  const chat = model.startChat({history: msgs.slice(0, -1).map(m => ({role: m.role === "assistant" ? "model" : "user", parts: [{text: m.content}]}))});
+  let r = await chat.sendMessage(msgs[msgs.length - 1].content);
+  for (let vuelta = 0; vuelta < 6; vuelta++) {
+    const calls = r.response.functionCalls() || [];
+    if (!calls.length) break;
+    const partes = [];
+    for (const c of calls) {
+      const t = tools.find(x => x.name === c.name);
+      let res; try { res = t ? await t.execute(c.args || {}) : {error: "No existe esa herramienta"}; } catch (e) { res = {error: String(e?.message || e)}; }
+      partes.push({functionResponse: {...(c.id ? {id: c.id} : {}), name: c.name, response: {resultado: res}}});
+    }
+    r = await chat.sendMessage(partes);
+  }
+  return {text: r.response.text()};
+}
+
 /* ============================ BACKEND FIREBASE ============================ */
 async function firebaseBackend() {
   const base = "https://www.gstatic.com/firebasejs/10.12.2/";
@@ -3255,6 +3577,7 @@ async function alEntrar(u) {
   try { state.B = FIREBASE_CONFIG.apiKey ? await firebaseBackend() : demoBackend(); }
   catch (e) { console.error(e); $app.innerHTML = `<div class="login">${LOGO}<p>No se pudo conectar. Revisá tu conexión.</p></div>`; return; }
   if (RUTA === "prueba") arrancarPrueba(); else state.B.init(alEntrar);
+  if (RUTA === "duenas") asistMontar();
 })();
 window.addEventListener("hashchange", () => location.reload());
 </script>
