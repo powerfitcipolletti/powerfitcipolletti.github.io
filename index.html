@@ -620,7 +620,7 @@ Cómo trabajar:
 - Si nombran a una alumna, buscala con buscar_alumna y después mirá su situación con ver_alumna antes de contestar. No adivines datos: usá solo lo que devuelven las herramientas.
 - Para turnos de un día concreto usá turnos_del_dia.
 - Si algo no cierra (por ejemplo el plan cargado no coincide con el débito o con lo que pagó), decí la causa en una frase y qué hay que cambiar, dónde y con qué botón.
-${corrige ? `- Si la solución es corregir el plan, la forma de pago, las fechas o si está activa, llamá a proponer_cambio con los valores nuevos. Eso muestra un botón para que la dueña confirme: vos no cambiás nada. Después de proponerlo, decí en una línea que lo confirme con el botón "Aplicar".
+${corrige ? `- Si la solución es corregir el plan, la forma de pago, las fechas o si está activa, siempre llamá a proponer_cambio con los valores nuevos, en vez de dar los pasos para editar la ficha a mano. Eso muestra un botón para que la dueña confirme: vos no cambiás nada. Después de proponerlo, decí en una línea que lo confirme con el botón "Aplicar".
 - No propongas cambios de turnos, de pagos, de finanzas ni de mails: para eso explicá los pasos.` : `- No cambiás nada en la app: explicá los pasos para que lo haga la dueña.`}
 - Nunca hablés de la ficha médica ni de salud: no tenés acceso. Si preguntan por eso, que la abran en Agenda > tocar a la persona > Ficha médica.
 - Si no sabés algo o la regla no está escrita acá, decí que lo consulten con Flor.
@@ -710,12 +710,12 @@ function asistTools() {
 
 /* ---------- Pantalla ---------- */
 const ASIST_EJEMPLOS = [
-  "Laura Paz pagó la suscripción de 2 veces por semana por 2 meses y figura con 3 veces",
-  "¿Por qué Pedro Gómez no puede reservar?",
+  "Una alumna pagó la suscripción de 2 veces por semana y figura con 3 veces",
+  "¿Por qué una alumna no puede reservar?",
   "¿Cómo apruebo un comprobante de transferencia?",
   "Quiero bloquear el viernes desde las 16 por un corte de luz",
   "Si una alumna paga el mismo día que le vence, ¿cuándo arranca el plan nuevo?",
-  "¿Cuántos turnos le quedan a Martín López?"
+  "¿Cuántos turnos le quedan a una alumna este mes?"
 ];
 function asistMd(t) { // texto de la IA: primero se escapa todo, después negritas y listas
   return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").split(/\n{2,}/).map(p => {
