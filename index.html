@@ -270,7 +270,6 @@ const DEFAULT_CFG = {
   cancelMin: 60,           // minutos de anticipación para cancelar o cambiar
   diasAnticipacion: 30,    // cuántos días hacia adelante se puede reservar
   maxSemana: 3,            // turnos máximos por semana, igual para todos los planes (permite recuperar)
-  maxSeguidos: 2,          // máximo de días seguidos (2 = se permite como excepción, nunca 3)
   horarios: { // 0=domingo … 6=sábado. Formato "09:00-11:00, 16:00-21:00"
     "0": "", "1": "09:00-11:00, 16:00-21:00", "2": "09:00-11:00, 16:00-21:00",
     "3": "09:00-11:00, 16:00-21:00", "4": "09:00-11:00, 16:00-21:00",
@@ -589,7 +588,7 @@ const ASIST_REGLAS = () => {
 - Planes por frecuencia: ${PLANES.map(p => `${p.nombre} (${plata(p.precio)} por mes, ${p.cupoMes} turnos cada 30 días)`).join("; ")}.
 - Formas de pago: ${PAGOS.map(p => p.nombre + (p.sinCargo ? " (sin cargo)" : "")).join("; ")}. "Otro" es transferencia o efectivo de 1 mes. Los descuentos no se acumulan.
 - Suscripción de Mercado Pago (débito cada 2 o 3 meses): se renueva sola con cada cobro y toma el plan del débito. Quien paga con débito no sube comprobante. Ejemplo: 2 veces por semana cada 2 meses = ${plata(totalPeriodo("2x", "2m") || 0)}.
-- Cupo: el total del plan pagado (turnos por mes x meses pagados) se usa hasta el vencimiento. Máximo ${c.maxSemana} turnos por semana en todos los planes (para poder recuperar), un turno por día y como mucho ${c.maxSeguidos} días seguidos (es una excepción).
+- Cupo: el total del plan pagado (turnos por mes x meses pagados) se usa hasta el vencimiento. Máximo ${c.maxSemana} turnos por semana en todos los planes (para poder recuperar) y un turno por día. Puede reservar días seguidos sin límite: la app le muestra un aviso de descanso (lo ideal es un día de descanso entre clases; si viene días seguidos, ese día se trabaja con el traje a una intensidad que cuida el músculo o con programas de drenaje, celulitis o recuperación).
 - Cada alumna reserva hasta el vencimiento de su plan. Cancelar o cambiar hasta ${c.cancelMin} minutos antes. ${c.capacidad} personas por turno, un turno cada ${c.intervalo} minutos.
 - Horario: ${hs}. Feriados cerrados salvo que se abran en Bloqueos.
 - Los planes nunca se solapan: si paga antes de que venza (o el mismo día del vencimiento), el turno de ese día es del plan viejo y el nuevo arranca al día siguiente del vencimiento.
@@ -609,7 +608,7 @@ const ASIST_MANUAL = `CÓMO SE USA EL PANEL DE DUEÑAS (pestañas de arriba)
 - Mails: avisos por mail a grupos de alumnas, con plantillas.
 - Bloqueos: feriados (Cerrado o Abierto) y "Bloquear día u horario" con fecha, todo el día o desde-hasta, y motivo. Los turnos ya reservados ahí no se borran solos: hay que avisar y moverlos desde la Agenda.
 - Links: los links para alumnas, profes, clase de prueba, ficha y voucher, para copiar.
-- Ajustes: personas por turno, cada cuántos minutos hay turno, minutos para cancelar, máximo por semana, días seguidos, horarios y profes.`;
+- Ajustes: personas por turno, cada cuántos minutos hay turno, minutos para cancelar, máximo por semana, horarios y profes.`;
 
 function asistInstrucciones() {
   const corrige = ASIST.modo === "corrige";
@@ -1561,9 +1560,6 @@ function validarReserva(al, mis, f, h, excluirId) {
   // Si está cambiando un turno, el que suelta cuenta como libre: cambiar dentro de la misma semana o del mismo ciclo no suma turnos
   const suelta = excluirId ? mis.find(r => r.id === excluirId) : null;
   if (otras.some(r => r.fecha === f)) return "Ya tenés un turno ese día";
-  const maxSeg = Number(state.cfg.maxSeguidos) || 1;
-  if (rachaCon(otras.map(r => r.fecha), f) > maxSeg)
-    return maxSeg === 1 ? "No se pueden reservar turnos en días seguidos" : `No se pueden reservar más de ${maxSeg} días seguidos`;
   const max = Number(state.cfg.maxSemana) || 0;
   if (max > 0) {
     const lun = lunesDe(f), usadas = otras.filter(r => lunesDe(r.fecha) === lun).length;
@@ -1853,7 +1849,7 @@ async function clickSlot(f, h) {
   const err = validarReserva(state.alumno, state.mis, f, h, camb?.id);
   if (err) return toast(err);
   const seguido = rachaCon(state.mis.filter(r => r.id !== camb?.id).map(r => r.fecha), f) > 1;
-  const aviso = seguido ? `<div class="note acc" style="margin-top:12px">⚡ <b>Excepción:</b> este turno queda en días seguidos con otro que ya tenés. Lo podés hacer, pero como máximo dos días seguidos; lo ideal es dejar un día de descanso entre clases.</div>` : "";
+  const aviso = seguido ? `<div class="note acc" style="margin-top:12px">💪 Lo ideal es descansar un día entre clases. Si venís seguido, ese día bajamos la intensidad del traje o hacemos un programa de recuperación.</div>` : "";
   const ok = await modal({
     title: camb ? "¿Cambiar turno?" : "¿Confirmás el turno?",
     html: (camb ? `<p>De <b>${fmtLargo(camb.fecha)} ${camb.hora}</b><br>a <b style="color:var(--accent)">${fmtLargo(f)} ${h} hs</b></p>`
@@ -2834,7 +2830,7 @@ function formAlumno(a = {}) {
     <label class="chk"><input type="checkbox" name="pacienteDra" ${a.pacienteDra ? "checked" : ""}> Paciente de la Dra. González (10% en el primer mes)</label>
     <p class="small muted" style="margin-top:-6px">Los beneficios no se acumulan: se marca uno solo.</p>
     <label class="chk"><input type="checkbox" name="activo" ${a.activo !== false ? "checked" : ""}> Activo (puede reservar)</label>
-    <label class="chk"><input type="checkbox" name="sinRestricciones" ${a.sinRestricciones ? "checked" : ""}> Sin restricciones de horario (reserva, cambia o cancela en cualquier momento, sin límite por semana ni días seguidos)</label>
+    <label class="chk"><input type="checkbox" name="sinRestricciones" ${a.sinRestricciones ? "checked" : ""}> Sin restricciones de horario (reserva, cambia o cancela en cualquier momento, sin límite por semana)</label>
     <label class="chk"><input type="checkbox" name="cuposHastaVence" ${a.cuposHastaVence ? "checked" : ""}> Plan estirado (excepción): el total de turnos del plan se puede usar hasta el vencimiento</label>
     <div class="pago-al">
       <b>💵 Registrar un pago</b> <span class="small muted">(opcional · se suma solo en Finanzas)</span>
@@ -2990,9 +2986,7 @@ async function agAgregar(h, fecha) {
   const mismoDia = mis.find(r => r.fecha === f);
   if (mismoDia) return modal({title: "No se puede", cancel: "", ok: "Entendido",
     html: `<p>${esc(nombreDe(email))} ya tiene turno ese día a las ${mismoDia.hora}. No se pueden dar dos turnos el mismo día a la misma persona.</p>`});
-  const cerca = (await state.B.reservasRango(addDays(f, -2), addDays(f, 2))).filter(r => r.email === email).map(r => r.fecha);
-  if (rachaCon(cerca, f) > (Number(state.cfg.maxSeguidos) || 1)) avisos.push(`Quedaría con más de ${state.cfg.maxSeguidos || 1} días seguidos`);
-  else if (mis.length) avisos.push("Queda en días seguidos (se permite como excepción)");
+  if (mis.length) avisos.push("Queda en días seguidos con otro turno suyo: ese día, intensidad que cuide el músculo o programa de drenaje, celulitis o recuperación");
   const lun = lunesDe(f), sem = (await state.B.reservasRango(lun, addDays(lun, 6))).filter(r => r.email === email).length;
   if (Number(state.cfg.maxSemana) > 0 && sem >= Number(state.cfg.maxSemana)) avisos.push(`Ya tiene ${sem} turnos esa semana (máximo ${state.cfg.maxSemana})`);
   const al = alumnoDe(email), cupo = cupoMes(al);
@@ -3163,9 +3157,8 @@ function vAjustes() {
       <div><label>Comisión Mercado Pago (%)</label><input type="number" min="0" step="0.01" id="cMpCom" value="${c.mpComision || ""}" placeholder="Ej: 6.29"></div>
       <div><label>Reservar con hasta (días)</label><input type="number" min="1" id="cDias" value="${c.diasAnticipacion}"></div>
       <div><label>Máximo de turnos por semana</label><input type="number" min="1" id="cMaxSem" value="${c.maxSemana ?? 3}"></div>
-      <div><label>Máximo de días seguidos</label><input type="number" min="1" id="cMaxSeg" value="${c.maxSeguidos ?? 2}"></div>
     </div>
-    <p class="small muted" style="margin-top:8px">El máximo semanal es igual para todos los planes (así pueden recuperar si hay un feriado). Si reservan días seguidos, la app les avisa que es una excepción.</p></div>
+    <p class="small muted" style="margin-top:8px">El máximo semanal es igual para todos los planes (así pueden recuperar si hay un feriado). Pueden reservar días seguidos: la app les muestra un aviso de descanso.</p></div>
     <div class="card"><b>Horarios por día</b><p class="sub">Formato: 09:00-11:00, 16:00-21:00 · vacío = cerrado</p>
       ${[1,2,3,4,5,6,0].map(d => `<label>${cap(DIAS_L[d])}</label><input id="cH${d}" value="${esc(c.horarios[String(d)] || "")}" placeholder="Cerrado">`).join("")}
     </div>
@@ -3194,7 +3187,7 @@ async function saveCfg() {
   const c = {
     capacidad: Math.max(1, Number(g("cCap").value) || 1), intervalo: Math.max(5, Number(g("cInt").value) || 30),
     duracion: Math.max(5, Number(g("cDur").value) || 20), cancelMin: Math.max(0, Math.round(Number(g("cCan").value) || 0)),
-    diasAnticipacion: Math.max(1, Number(g("cDias").value) || 30), maxSemana: Math.max(1, Number(g("cMaxSem").value) || 3), maxSeguidos: Math.max(1, Number(g("cMaxSeg").value) || 2), horarios: {},
+    diasAnticipacion: Math.max(1, Number(g("cDias").value) || 30), maxSemana: Math.max(1, Number(g("cMaxSem").value) || 3), horarios: {},
     mpComision: Math.max(0, Number(g("cMpCom").value) || 0), feriadosEx: state.cfg.feriadosEx || {}, sin3: state.cfg.sin3 || {}, con3: state.cfg.con3 || {}, horariosDesde: g("cDesde").value || "", horariosNuevos: {}
   };
   for (let d = 0; d < 7; d++) { c.horarios[String(d)] = g("cH" + d).value.trim(); c.horariosNuevos[String(d)] = g("cN" + d).value.trim(); }
