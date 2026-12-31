@@ -772,7 +772,66 @@ function asistMontar() {
     <div id="asLog" aria-live="polite"></div>
     <form class="asIn" id="asForm"><textarea id="asTxt" placeholder="Escribí tu duda o qué pasa con una alumna"></textarea><button class="btn" type="submit" aria-label="Enviar">➤</button></form>`;
   document.body.append(b, p);
-  b.addEventListener("click", () => asistAbrir(true));
+    b.style.touchAction = "none";
+  b.style.userSelect = "none";
+  b.querySelector("img").style.pointerEvents = "none";
+  const clavePos = "powerfit.duenas.asistente.pos";
+  let posicion, gesto;
+  let bloquearClick = false;
+  try {
+    const guardada = JSON.parse(localStorage.getItem(clavePos));
+    if (Number.isFinite(guardada?.x) && Number.isFinite(guardada?.y)) posicion = guardada;
+  } catch {}
+
+  function ubicar(x, y) {
+    if (!b.offsetWidth) return;
+    const margen = 8;
+    const limitar = (valor, max) => Math.max(margen, Math.min(valor, max - margen));
+    posicion = {
+      x: limitar(x, document.documentElement.clientWidth - b.offsetWidth),
+      y: limitar(y, document.documentElement.clientHeight - b.offsetHeight)
+    };
+    Object.assign(b.style, {
+      left: posicion.x + "px", top: posicion.y + "px", right: "auto", bottom: "auto"
+    });
+  }
+
+  const ajustar = () => { if (posicion) ubicar(posicion.x, posicion.y); };
+  window.addEventListener("resize", ajustar);
+  new MutationObserver(ajustar).observe(b, {attributes: true, attributeFilter: ["hidden"]});
+
+  b.addEventListener("pointerdown", e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    bloquearClick = false;
+    const rect = b.getBoundingClientRect();
+    gesto = {id: e.pointerId, x: e.clientX, y: e.clientY, left: rect.left, top: rect.top};
+    b.setPointerCapture(e.pointerId);
+  });
+  b.addEventListener("pointermove", e => {
+    if (gesto?.id !== e.pointerId) return;
+    const dx = e.clientX - gesto.x;
+    const dy = e.clientY - gesto.y;
+    if (!bloquearClick && Math.hypot(dx, dy) < 8) return;
+    bloquearClick = true;
+    ubicar(gesto.left + dx, gesto.top + dy);
+  });
+  function terminar(e) {
+    if (gesto?.id !== e.pointerId) return;
+    gesto = null;
+    if (bloquearClick && posicion) {
+      try { localStorage.setItem(clavePos, JSON.stringify(posicion)); } catch {}
+    }
+  }
+  b.addEventListener("pointerup", terminar);
+  b.addEventListener("pointercancel", terminar);
+  b.addEventListener("lostpointercapture", terminar);
+  b.addEventListener("click", e => {
+    if (bloquearClick && e.detail !== 0) {
+      bloquearClick = false;
+      return;
+    }
+    asistAbrir(true);
+  });
   p.querySelector("#asCerrar").addEventListener("click", () => asistAbrir(false));
   p.querySelector("#asNuevo").addEventListener("click", () => { ASIST.ctrl?.abort(); ASIST.hist = []; ASIST.ocupado = false; asistPintar(); });
   p.querySelectorAll(".asModo button").forEach(x => x.addEventListener("click", () => { ASIST.modo = x.dataset.m; asistPintarModo(); }));
